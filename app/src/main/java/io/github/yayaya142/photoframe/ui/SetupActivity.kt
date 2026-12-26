@@ -121,7 +121,7 @@ class SetupActivity : ComponentActivity() {
 
     private fun header(title: String) = kit.row(
         kit.iconButton(R.drawable.ic_back, getString(R.string.back)) { goBack() },
-        kit.text(title, 24f, bold = true).apply { setPadding(kit.dp(8), 0, 0, 0); isAccessibilityHeading = true },
+        kit.text(title, 24f, bold = true).apply { setPaddingRelative(kit.dp(8), 0, 0, 0); isAccessibilityHeading = true },
     ) { setPadding(0, 0, 0, kit.dp(16)) }
 
     // ---- First choice ----

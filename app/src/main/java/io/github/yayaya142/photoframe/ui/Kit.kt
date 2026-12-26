@@ -91,7 +91,7 @@ class Kit(val context: Context) {
     /** Title and explanation, with something at the end of the line. */
     fun item(title: String, detail: TextView? = null, end: View? = null, onClick: (() -> Unit)? = null) = row {
         minimumHeight = dp(60)
-        setPadding(dp(20), dp(12), dp(16), dp(12))
+        setPaddingRelative(dp(20), dp(12), dp(16), dp(12))
         addView(column(text(title, 17f)) { detail?.let { addView(it.apply { setPadding(0, dp(3), 0, 0) }) } }, LinearLayout.LayoutParams(0, -2, 1f))
         end?.let { addView(it, (it.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(-2, -2)).apply { marginStart = dp(16) }) }
         if (onClick != null) { background = pressable(Color.TRANSPARENT, 0); setOnClickListener { onClick() }; asButton() }

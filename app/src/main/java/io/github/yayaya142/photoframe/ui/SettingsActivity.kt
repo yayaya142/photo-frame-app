@@ -69,7 +69,7 @@ class SettingsActivity : ComponentActivity() {
         kit.row {
             addView(kit.text(getString(R.string.settings), 30f, bold = true).apply { isAccessibilityHeading = true }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(kit.button(getString(R.string.play_now)) { backToSlideshow() })
-            setPadding(kit.dp(4), 0, 0, 0)
+            setPaddingRelative(kit.dp(4), 0, 0, 0)
         },
         kit.section(getString(R.string.section_source), sourceCard()),
         slideshow(), info(), storage(), night(), device(), about(),
@@ -139,7 +139,7 @@ class SettingsActivity : ComponentActivity() {
         getString(R.string.section_slideshow),
         kit.choice(
             getString(R.string.interval),
-            listOf(5, 10, 15, 30, 60, 120, 300, 900, 1800).map { it to if (it < 60) getString(R.string.seconds, it) else getString(R.string.minutes, it / 60) },
+            listOf(5, 10, 15, 30, 60, 300, 900, 1800).map { it to if (it < 60) getString(R.string.seconds, it) else getString(R.string.minutes, it / 60) },
             prefs.intervalSec,
         ) { prefs.intervalSec = it },
         kit.choice(
@@ -159,6 +159,8 @@ class SettingsActivity : ComponentActivity() {
         kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it },
     )
 
+    private val rtl get() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
     private fun info() = kit.section(
         getString(R.string.section_info),
         kit.toggle(getString(R.string.show_clock), null, prefs.showClock) { prefs.showClock = it },
@@ -173,8 +175,10 @@ class SettingsActivity : ComponentActivity() {
         kit.choice(
             getString(R.string.clock_place),
             listOf(
-                ClockPlace.BOTTOM_START to R.string.place_bs, ClockPlace.BOTTOM_END to R.string.place_be,
-                ClockPlace.TOP_START to R.string.place_ts, ClockPlace.TOP_END to R.string.place_te,
+                ClockPlace.BOTTOM_START to if (rtl) R.string.place_br else R.string.place_bl,
+                ClockPlace.BOTTOM_END to if (rtl) R.string.place_bl else R.string.place_br,
+                ClockPlace.TOP_START to if (rtl) R.string.place_tr else R.string.place_tl,
+                ClockPlace.TOP_END to if (rtl) R.string.place_tl else R.string.place_tr,
             ).map { it.first to getString(it.second) },
             prefs.clockPlace,
         ) { prefs.clockPlace = it },
@@ -224,7 +228,7 @@ class SettingsActivity : ComponentActivity() {
             getString(R.string.cache_limit),
             listOf(500, 1024, 2048, 5120, 10240, 20480).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" },
             prefs.cacheMb,
-            { getString(R.string.cache_text) + " " + getString(R.string.free_space, free) },
+            { getString(R.string.cache_text) + "\n" + getString(R.string.free_space, free) },
         ) { prefs.cacheMb = it; app.sync.requestTopUp() }
         if (prefs.sourceType != SourceType.GOOGLE) limit.visibility = View.GONE
         return kit.section(getString(R.string.section_storage), limit, hidden).also { section ->

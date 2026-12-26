@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Drives the release APK on an emulator the way a person would. Usage: e2e.py app.apk outdir"""
+import io, os, re, subprocess, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+from PIL import Image, ImageDraw
+
+APK, OUT = sys.argv[1], sys.argv[2]
+PKG = "io.github.yayaya142.photoframe"
+SHOW, SETUP, SETTINGS = "SlideshowActivity", "SetupActivity", "SettingsActivity"
+os.makedirs(OUT, exist_ok=True)
+results = []
+
+
+def adb(*a, binary=False, check=False, timeout=90):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=timeout)
+    if check and r.returncode:
+        raise RuntimeError((r.stdout + r.stderr).decode(errors="replace")[-500:])
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def sh(cmd, **k): return adb("shell", cmd, **k)
+API = int(sh("getprop ro.build.version.sdk"))
+DENSITY = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+
+
+def ok(name, good, note=""):
+    results.append((bool(good), name, note))
+    print(("PASS " if good else "FAIL ") + name + (f" ({note})" if note else ""), flush=True)
+
+
+def wait(cond, seconds=20, step=0.5):
+    end = time.time() + seconds
+    while time.time() < end:
+        v = cond()
+        if v: return v
+        time.sleep(step)
+    return cond()
+
+
+def top():
+    m = re.findall(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*?u0 (\S+)", sh("dumpsys activity activities"))
+    return m[0] if m else ""
+
+
+def on(screen, seconds=20): return wait(lambda: screen in top(), seconds)
+
+
+def grab(name=None):
+    img = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+    if name: img.resize((img.width // 2, img.height // 2)).save(f"{OUT}/{name}.jpg", quality=85)
+    return img
+
+
+def has_photo(img=None):
+    """The painted test photos are bright and colourful; waiting and empty screens are not."""
+    img = (img or grab()).resize((64, 40))
+    px = list(img.getdata())
+    return sum(max(p) > 90 and max(p) - min(p) > 25 for p in px) > len(px) * 0.4
+
+
+def nodes():
+    for _ in range(4):
+        sh("uiautomator dump /sdcard/ui.xml")
+        text = adb("exec-out", "cat", "/sdcard/ui.xml")
+        if text.startswith("<?xml"):
+            return list(ET.fromstring(text).iter("node"))
+        time.sleep(1)
+    return []
+
+
+def texts(): return [n.get("text") for n in nodes() if n.get("text")]
+
+
+def tap_text(*labels, seconds=15):
+    def find():
+        ns = nodes()
+        for label in labels:
+            for n in ns:
+                if n.get("text", "").lower() == label.lower():
+                    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+                    sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+                    return True
+        return False
+    return wait(find, seconds, 1)
+
+
+def launch():
+    """Exactly what a launcher or Tasker's Launch App sends."""
+    return sh(f"am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {PKG}/.show.{SHOW}")
+
+
+def size():
+    img = grab(); return img.width, img.height
+
+
+def open_settings():
+    w, h = size()
+    sh(f"input tap {w // 2} {h // 2}")
+    time.sleep(0.7)
+    sh(f"input tap {int(w / 2 + 118 * DENSITY)} {int(74 * DENSITY)}")
+    return on(SETTINGS, 8)
+
+
+def paint(i, w, h):
+    skies = [((60, 110, 190), (240, 170, 110)), ((40, 140, 170), (220, 240, 120)), ((150, 60, 130), (250, 150, 90)), ((70, 160, 90), (190, 230, 250))]
+    a, b = skies[i % len(skies)]
+    img = Image.new("RGB", (w, h)); d = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / h; d.line([(0, y), (w, y)], tuple(int(p + (q - p) * t) for p, q in zip(a, b)))
+    d.ellipse([w * .6, h * .15, w * .6 + h * .15, h * .3], fill=(255, 245, 210))
+    d.polygon([(0, h), (w * (.2 + i % 5 * .1), h * .5), (w, h)], fill=tuple(int(c * .6) for c in a))
+    path = f"/tmp/photo{i}.jpg"; img.save(path, quality=88); return path
+
+
+def push(i, w=1600, h=1200):
+    adb("push", paint(i, w, h), f"/sdcard/Pictures/Family/photo{i}.jpg", check=True)
+
+
+def scan(): sh("content call --method scan_volume --uri content://media --arg external_primary")
+
+
+def pss():
+    m = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", sh(f"dumpsys meminfo {PKG}")); return int(m.group(1)) // 1024 if m else -1
+
+
+def main():
+    sh("settings put global window_animation_scale 1"); sh("svc power stayon true"); sh("input keyevent 82")
+    sh("settings put system accelerometer_rotation 0"); sh("mkdir -p /sdcard/Pictures/Family")
+    for i in range(14): push(i, *((1200, 1600) if i % 3 == 0 else (1600, 1200)))
+    scan()
+    adb("install", APK, check=True, timeout=180)
+    adb("logcat", "-c")
+
+    launch()
+    ok("without a source it opens the setup", on(SETUP)); time.sleep(1.5); grab("01-setup")
+    ok("device albums", tap_text("Album on this tablet")); time.sleep(1); grab("02-permission")
+    tap_text("Allow access"); time.sleep(1.5); grab("03-system-dialog")
+    ok("permission dialog", tap_text("Allow all", "Allow", "ALLOW")); time.sleep(3); grab("04-albums")
+    ok("choosing the album", tap_text("Family"))
+    ok("goes straight to the slideshow", on(SHOW) and wait(has_photo, 15)); time.sleep(3); grab("05-slideshow")
+
+    for kind in ("closed", "background"):
+        if kind == "closed": sh(f"am force-stop {PKG}")
+        else: sh("input keyevent 3"); time.sleep(2)
+        began = time.time(); info = launch()
+        shown = wait(has_photo, 10, 0.05); took = time.time() - began
+        ok(f"opens to photos when {kind}", shown and SHOW in top(), f"window {''.join(re.findall('TotalTime: (.*)', info))} ms, photo seen after {took:.1f} s")
+
+    ok("a tap offers the settings", open_settings()); time.sleep(1.5); grab("06-settings")
+    ok("settings list the album", any("14 photos" in t for t in texts()))
+    launch()
+    ok("opening the app over the settings returns to photos", on(SHOW, 8) and wait(has_photo, 8))
+
+    sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch()
+    ok("opens without a network", wait(has_photo, 10) and SHOW in top())
+    sh("cmd connectivity airplane-mode disable")
+
+    adb("install", "-r", APK, check=True, timeout=180); launch()
+    ok("settings survive an update", on(SHOW, 10) and wait(has_photo, 10))
+
+    push(20); push(21); sh("rm /sdcard/Pictures/Family/photo1.jpg"); scan(); time.sleep(12)
+    open_settings(); time.sleep(1.5)
+    found = [t for t in texts() if t.endswith(" photos")]
+    ok("new and removed device photos are noticed", "15 photos" in found, str(found))
+    launch(); on(SHOW)
+
+    w, h = size()
+    turned = 0 if w < h else 1
+    for rotation in (1, 0):
+        sh(f"settings put system user_rotation {rotation}"); time.sleep(4); grab(f"07-rotation-{rotation}")
+        ok(f"rotation {rotation}", has_photo())
+
+    w, h = size()
+    for _ in range(20): sh(f"input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 120")
+    time.sleep(3); before = pss()
+    for block in range(6):
+        sh(f"for i in $(seq 40); do input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 100; sleep 0.45; done", timeout=200)
+    time.sleep(3); after = pss()
+    ok("memory is steady over 240 photos", 0 < after < before + 60, f"{before} MB to {after} MB")
+    ok("still running", wait(has_photo, 10) and SHOW in top())
+
+    if API >= 34:
+        sh(f"pm revoke {PKG} android.permission.READ_MEDIA_IMAGES"); sh(f"pm grant {PKG} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        time.sleep(2); launch(); time.sleep(4); grab("08-partial-slideshow")
+        sh(f"am start -n {PKG}/.ui.{SETUP}"); time.sleep(1); tap_text("Album on this tablet"); time.sleep(1.5); grab("09-partial")
+        ok("partial access is explained", any("Only the photos you selected" in t for t in texts()))
+        sh(f"pm grant {PKG} android.permission.READ_MEDIA_IMAGES"); time.sleep(1); launch(); on(SHOW)
+
+    google()
+
+    sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
+    sh("input keyevent 3"); time.sleep(1); sh("am start -n com.android.systemui/.Somnambulator"); time.sleep(6)
+    dreams = sh("dumpsys dreams"); grab("11-screensaver")
+    ok("screen saver", "FrameDream" in dreams and has_photo())
+
+    log = adb("logcat", "-d", timeout=60)
+    ours = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
+    if ours: open(f"{OUT}/crash.txt", "w").write("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "ANR" in l)[-20000:])
+    ok("no crashes", not any(PKG in l for l in log.splitlines() if "AndroidRuntime" in l and "Process:" in l) and not any(PKG in l for l in ours))
+    ok("no private link in the log", "photos.app.goo.gl/" not in "".join(l for l in log.splitlines() if "ActivityTaskManager" not in l and "am_" not in l and "adbd" not in l))
+
+
+def google():
+    """A real shared album, on real Android. The link is a library's own published test album; it is
+    looked up when the test runs and neither it nor its photos are stored or printed here."""
+    try:
+        base = "https://codeload.github.com/yumetodo/google-photos-album-image-url-fetch/tar.gz/HEAD"
+        import gzip
+        data = gzip.decompress(urllib.request.urlopen(base, timeout=30).read()).decode("latin1")
+        links = sorted(set(re.findall(r"https://photos\.app\.goo\.gl/[A-Za-z0-9]{15,20}", data)))
+    except Exception as e:
+        ok("sample link", False, type(e).__name__); return
+    for link in links:
+        sh(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT {link} -n {PKG}/.ui.{SETUP}")
+        if on(SHOW, 25): break
+    else:
+        ok("real Google Photos album", False, "no sample album opened: " + str([t for t in texts()][-3:])[:200]); return
+    time.sleep(8); open_settings(); time.sleep(3)
+    line = [t for t in texts() if "photos saved" in t]
+    m = re.match(r"(\d+) of (\d+)", line[0]) if line else None
+    ok("real Google Photos album is read and saved", m and m.group(1) == m.group(2) and int(m.group(2)) > 0, str(line))
+    sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch(); time.sleep(4)
+    shot = grab().resize((32, 20)); bright = sum(max(p) > 60 for p in shot.getdata())
+    ok("Google album plays without a network", SHOW in top() and bright > 100, f"{bright}/640 bright")
+    sh("cmd connectivity airplane-mode disable")
+
+
+try:
+    main()
+except Exception as e:
+    import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); grab("99-failure")
+report = "\n".join(f"{'PASS' if g else 'FAIL'} {n} {t}" for g, n, t in results)
+open(f"{OUT}/report.txt", "w").write(f"API {API}\n{report}\n")
+sys.exit(0 if all(r[0] for r in results) else 1)

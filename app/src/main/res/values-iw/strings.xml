@@ -47,7 +47,7 @@
     <string name="section_slideshow">מצגת</string>
     <string name="section_info">שעון ומידע</string>
     <string name="section_night">לילה</string>
-    <string name="section_storage">אחסון וסנכרון</string>
+    <string name="section_storage">אחסון</string>
     <string name="section_device">טאבלט</string>
     <string name="section_about">אודות</string>
     <string name="change_source">החלפה</string>
@@ -97,10 +97,10 @@
     <string name="size_medium">בינוני</string>
     <string name="size_large">גדול</string>
     <string name="clock_place">מיקום השעון</string>
-    <string name="place_bs">למטה, בהתחלה</string>
-    <string name="place_be">למטה, בסוף</string>
-    <string name="place_ts">למעלה, בהתחלה</string>
-    <string name="place_te">למעלה, בסוף</string>
+    <string name="place_bl">למטה משמאל</string>
+    <string name="place_br">למטה מימין</string>
+    <string name="place_tl">למעלה משמאל</string>
+    <string name="place_tr">למעלה מימין</string>
     <string name="night_mode">בלילה</string>
     <string name="night_off">ללא שינוי</string>
     <string name="night_dim">תמונות מעומעמות</string>

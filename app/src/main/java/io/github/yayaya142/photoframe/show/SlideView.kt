@@ -162,12 +162,13 @@ class SlideView(context: Context) : View(context) {
     private fun drawFrame(canvas: Canvas, frame: Frame, move: Slide.Move, p: Float) {
         val progress = if (move.zoomIn) p else 1 - p
         if (frame.backdrop == null) {
-            val zoom = if (motion) 1f + ZOOM * progress.coerceAtLeast(-0.0f) else 1f
+            val zoom = if (motion) 1f + ZOOM * progress.coerceAtLeast(0f) else 1f
             place(canvas, frame.bitmap, cover = true, zoom, move.driftX * (p - 0.5f), move.driftY * (p - 0.5f))
         } else {
-            place(canvas, frame.backdrop, cover = true, if (motion) 1.12f - 0.08f * p else 1.05f, 0f, 0f)
-            // Always the whole photo: the motion only ever makes it a little smaller than it could be.
-            place(canvas, frame.bitmap, cover = false, if (motion) (0.955f + 0.045f * progress).coerceIn(0.93f, 1f) else 1f, 0f, 0f)
+            place(canvas, frame.backdrop, cover = true, if (motion) 1.06f + 0.16f * progress.coerceAtLeast(0f) else 1.06f, move.driftX * (p - 0.5f), move.driftY * (p - 0.5f))
+            // The whole photo, edge to edge, stands still: zooming in would cut it and zooming out
+            // would leave thin strips beside it. Only the backdrop moves.
+            place(canvas, frame.bitmap, cover = false, 1f, 0f, 0f)
         }
     }
 

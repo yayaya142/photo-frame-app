@@ -49,7 +49,7 @@
     <string name="section_slideshow">Slideshow</string>
     <string name="section_info">Clock and details</string>
     <string name="section_night">Night</string>
-    <string name="section_storage">Storage and sync</string>
+    <string name="section_storage">Storage</string>
     <string name="section_device">Tablet</string>
     <string name="section_about">About</string>
     <string name="change_source">Change</string>
@@ -99,10 +99,10 @@
     <string name="size_medium">Medium</string>
     <string name="size_large">Large</string>
     <string name="clock_place">Clock position</string>
-    <string name="place_bs">Bottom, start</string>
-    <string name="place_be">Bottom, end</string>
-    <string name="place_ts">Top, start</string>
-    <string name="place_te">Top, end</string>
+    <string name="place_bl">Bottom left</string>
+    <string name="place_br">Bottom right</string>
+    <string name="place_tl">Top left</string>
+    <string name="place_tr">Top right</string>
     <string name="night_mode">At night</string>
     <string name="night_off">No change</string>
     <string name="night_dim">Dim photos</string>

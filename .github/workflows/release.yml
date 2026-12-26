@@ -1,0 +1,42 @@
+name: Release
+# Push a tag such as v1.0.0 (it must match appVersion in app/build.gradle.kts).
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: write }
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        run: grep -q "val appVersion = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - name: Test and build from scratch
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
+          fi
+          ./gradlew --no-build-cache testDebugUnitTest assembleRelease
+          rm -f "$RUNNER_TEMP/release.p12"
+      - name: Publish, when the signing key is available
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cd app/build/outputs/apk/release
+          if [ -f app-release.apk ]; then
+            APK="photo-frame-slideshow-${GITHUB_REF_NAME#v}.apk"
+            mv app-release.apk "$APK"
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
+            gh release create "$GITHUB_REF_NAME" "$APK" --title "Photo Frame Slideshow ${GITHUB_REF_NAME#v}" --generate-notes
+          else
+            echo "::warning::KEYSTORE_BASE64 is not set. The unsigned APK is attached to this run; sign it and create the release by hand."
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: release-apk, path: app/build/outputs/apk/release/*.apk }
