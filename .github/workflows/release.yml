@@ -26,7 +26,7 @@ jobs:
           fi
           ./gradlew --no-build-cache testDebugUnitTest assembleRelease
           rm -f "$RUNNER_TEMP/release.p12"
-      - name: Publish, when the signing key is available
+      - name: Publish; only a draft while the signing key is missing
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cd app/build/outputs/apk/release
@@ -36,7 +36,6 @@ jobs:
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
             gh release create "$GITHUB_REF_NAME" "$APK" --title "Photo Frame Slideshow ${GITHUB_REF_NAME#v}" --generate-notes
           else
-            echo "::warning::KEYSTORE_BASE64 is not set. The unsigned APK is attached to this run; sign it and create the release by hand."
+            echo "::warning::KEYSTORE_BASE64 is not set. A draft with the unsigned APK was created; sign it and publish by hand."
+            gh release create "$GITHUB_REF_NAME" app-release-unsigned.apk --draft --title "Photo Frame Slideshow ${GITHUB_REF_NAME#v}" --generate-notes
           fi
-      - uses: actions/upload-artifact@v4
-        with: { name: release-apk, path: app/build/outputs/apk/release/*.apk }

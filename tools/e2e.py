@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Drives the release APK on an emulator the way a person would. Usage: e2e.py app.apk outdir"""
+"""Drives the release APK on an emulator the way a person would.
+
+e2e.py app.apk outdir           the whole app
+e2e.py old.apk outdir update    updating from an older published release with the button in the settings
+"""
 import io, os, re, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
@@ -136,7 +140,7 @@ def pss():
     m = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", sh(f"dumpsys meminfo {PKG}")); return int(m.group(1)) // 1024 if m else -1
 
 
-def main():
+def first_run():
     sh("settings put global window_animation_scale 1"); sh("svc power stayon true"); sh("input keyevent 82")
     sh("settings put system accelerometer_rotation 0"); 
     # Android's own one-time "Viewing full screen" message; a person taps "Got it".
@@ -157,6 +161,9 @@ def main():
     ok("choosing the album", tap_text("Family"))
     ok("goes straight to the slideshow", on(SHOW) and wait(has_photo, 15)); time.sleep(3); grab("05-slideshow")
 
+
+def main():
+    first_run()
     for kind in ("closed", "background"):
         if kind == "closed": sh(f"am force-stop {PKG}")
         else: sh("input keyevent 3"); time.sleep(2)
@@ -228,6 +235,26 @@ def main():
     ok("the app does not log the private link", not leaks, str(leaks))
 
 
+def version(): return "".join(re.findall(r"versionName=(\S+)", sh(f"dumpsys package {PKG}"))[:1])
+
+
+def update():
+    first_run()
+    old = version()
+    sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
+    open_settings()
+    w, h = size()
+    for _ in range(8): sh(f"input swipe {w // 2} {h * 4 // 5} {w // 2} {h // 5} 200")
+    time.sleep(1); grab("20-about")
+    ok("checking for updates", tap_text("Check for updates", "Update now"))
+    ok("an update is found", wait(lambda: any("is available" in t for t in texts()), 30, 1)); grab("21-available")
+    tap_text("Update now"); time.sleep(6); grab("22-confirm")
+    tap_text("Update", "Install", seconds=25)
+    ok("the update is installed", wait(lambda: version() != old, 60, 2), f"{old} to {version()}"); grab("23-after")
+    launch()
+    ok("the slideshow continues after the update", on(SHOW, 25) and wait(has_photo, 25)); grab("24-slideshow")
+
+
 def use_family():
     """Back to painted photos, so no real picture ends up in a screenshot."""
     sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("Album on this tablet"); time.sleep(1); tap_text("Family"); on(SHOW); wait(has_photo, 20)
@@ -263,7 +290,7 @@ def google():
 
 
 try:
-    main()
+    update() if "update" in sys.argv[3:] else main()
 except Exception as e:
     import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); painted and grab("99-failure")
 report = "\n".join(f"{'PASS' if g else 'FAIL'} {n} {t}" for g, n, t in results)
