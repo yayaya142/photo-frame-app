@@ -64,3 +64,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "emulator-${{ matrix.api }}", path: out, retention-days: 14 }
+
+  # The latest screenshots (painted photos only), to look at without downloading archives.
+  screens:
+    needs: emulator
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: emulator-*, path: screens }
+      - env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cd screens && git init -q -b screens && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Screenshots of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" screens

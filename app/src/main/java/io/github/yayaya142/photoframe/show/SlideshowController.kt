@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
@@ -82,6 +83,7 @@ class SlideshowController(
     private var night = false
     private var awakeUntil = 0L
     private var stored = 0
+    private var startedAt = 0L
 
     init {
         root.keepScreenOn = true
@@ -96,6 +98,8 @@ class SlideshowController(
 
     fun start() {
         if (job?.isActive == true) return
+        startedAt = SystemClock.uptimeMillis()
+        stored = 0
         applySettings()
         commands = Channel(Channel.UNLIMITED)
         job = scope.launch {
@@ -194,6 +198,9 @@ class SlideshowController(
         waiting.visibility = View.GONE
         slides.show(slide, transition, ms, direction)
         overlay.setPhotos(slide.photos)
+        if (stored == 0) slides.post {
+            Log.i(TAG, "First photo ${SystemClock.uptimeMillis() - startedAt} ms after opening, ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms after process start")
+        }
         if (++stored % TOP_UP_EVERY == 0) sync.requestTopUp()
         if (!prefs.hintShown && stored == 2) {
             prefs.hintShown = true
@@ -350,13 +357,13 @@ class SlideshowController(
         appliedNight = state
         val dark = when {
             !state.first -> 0f
-            state.second == NightMode.DIM -> .5f
+            state.second == NightMode.DIM -> .4f
             else -> 1f
         }
         if (first) cover.alpha = dark else cover.animate().alpha(dark).setDuration(1200)
         overlay.nightClock = state.first && state.second == NightMode.CLOCK
         overlay.visibility = if (state.first && state.second == NightMode.BLACK) View.INVISIBLE else View.VISIBLE
-        setBrightness(if (state.first) 0.01f else -1f)
+        setBrightness(if (!state.first) -1f else if (state.second == NightMode.DIM) .04f else .01f)
         slides.paused = isHeld()
         send(if (isHeld()) Command.PAUSE else Command.RESUME)
     }

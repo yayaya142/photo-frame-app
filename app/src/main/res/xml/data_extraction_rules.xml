@@ -1,4 +1,5 @@
+<!-- The album link is a key to private photos, so it never goes to a cloud backup. -->
 <data-extraction-rules>
-    <cloud-backup><include domain="sharedpref" path="settings.xml" /></cloud-backup>
+    <cloud-backup><exclude domain="root" /><exclude domain="file" /><exclude domain="database" /><exclude domain="sharedpref" /></cloud-backup>
     <device-transfer><include domain="sharedpref" path="settings.xml" /></device-transfer>
 </data-extraction-rules>

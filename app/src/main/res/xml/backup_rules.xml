@@ -1,1 +1,1 @@
-<full-backup-content><include domain="sharedpref" path="settings.xml" /></full-backup-content>
+<full-backup-content><exclude domain="root" /><exclude domain="file" /><exclude domain="database" /><exclude domain="sharedpref" /></full-backup-content>

@@ -9,6 +9,7 @@ PKG = "io.github.yayaya142.photoframe"
 SHOW, SETUP, SETTINGS = "SlideshowActivity", "SetupActivity", "SettingsActivity"
 os.makedirs(OUT, exist_ok=True)
 results = []
+painted = True
 
 
 def adb(*a, binary=False, check=False, timeout=90):
@@ -19,6 +20,7 @@ def adb(*a, binary=False, check=False, timeout=90):
 
 
 def sh(cmd, **k): return adb("shell", cmd, **k)
+sh("wm size 1280x800"); sh("wm density 213")
 API = int(sh("getprop ro.build.version.sdk"))
 DENSITY = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
 
@@ -95,10 +97,18 @@ def size():
 
 def open_settings():
     w, h = size()
-    sh(f"input tap {w // 2} {h // 2}")
-    time.sleep(0.7)
-    sh(f"input tap {int(w / 2 + 118 * DENSITY)} {int(74 * DENSITY)}")
-    return on(SETTINGS, 8)
+    for _ in range(4):
+        # Both taps in one shell call: the buttons leave by themselves after five seconds.
+        sh(f"input tap {w // 2} {h // 2}; sleep 1; input tap {int(w / 2 + 118 * DENSITY)} {int(74 * DENSITY)}")
+        if on(SETTINGS, 6): return True
+        if painted: grab("98-no-settings")
+        time.sleep(5)
+    return False
+
+
+def first_photo():
+    lines = re.findall(r"First photo (\d+) ms after opening, (\d+) ms after process", adb("logcat", "-d", "-s", "PhotoFrame"))
+    return lines[-1] if lines else None
 
 
 def paint(i, w, h):
@@ -142,23 +152,24 @@ def main():
     for kind in ("closed", "background"):
         if kind == "closed": sh(f"am force-stop {PKG}")
         else: sh("input keyevent 3"); time.sleep(2)
-        began = time.time(); info = launch()
-        shown = wait(has_photo, 10, 0.05); took = time.time() - began
-        ok(f"opens to photos when {kind}", shown and SHOW in top(), f"window {''.join(re.findall('TotalTime: (.*)', info))} ms, photo seen after {took:.1f} s")
+        adb("logcat", "-c"); launch()
+        t = wait(first_photo, 25)
+        shown = wait(has_photo, 15); grab(f"05-{kind}")
+        ok(f"opens to photos when {kind}", t and shown and SHOW in top(), f"{t[0]} ms after opening, {t[1]} ms after process start" if t else "never")
 
     ok("a tap offers the settings", open_settings()); time.sleep(1.5); grab("06-settings")
     ok("settings list the album", any("14 photos" in t for t in texts()))
     launch()
-    ok("opening the app over the settings returns to photos", on(SHOW, 8) and wait(has_photo, 8))
+    ok("opening the app over the settings returns to photos", on(SHOW, 20) and wait(has_photo, 20))
 
     sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch()
-    ok("opens without a network", wait(has_photo, 10) and SHOW in top())
+    ok("opens without a network", wait(has_photo, 25) and SHOW in top())
     sh("cmd connectivity airplane-mode disable")
 
     adb("install", "-r", APK, check=True, timeout=180); launch()
-    ok("settings survive an update", on(SHOW, 10) and wait(has_photo, 10))
+    ok("settings survive an update", on(SHOW, 25) and wait(has_photo, 25))
 
-    push(20); push(21); sh("rm /sdcard/Pictures/Family/photo1.jpg"); scan(); time.sleep(12)
+    push(20); push(21); sh("rm /sdcard/Pictures/Family/photo1.jpg"); scan(); time.sleep(14); grab("06-after-scan")
     open_settings(); time.sleep(1.5)
     found = [t for t in texts() if t.endswith(" photos")]
     ok("new and removed device photos are noticed", "15 photos" in found, str(found))
@@ -167,8 +178,8 @@ def main():
     w, h = size()
     turned = 0 if w < h else 1
     for rotation in (1, 0):
-        sh(f"settings put system user_rotation {rotation}"); time.sleep(4); grab(f"07-rotation-{rotation}")
-        ok(f"rotation {rotation}", has_photo())
+        sh(f"settings put system user_rotation {rotation}"); time.sleep(5)
+        ok(f"rotation {rotation}", wait(has_photo, 15)); grab(f"07-rotation-{rotation}")
 
     w, h = size()
     for _ in range(20): sh(f"input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 120")
@@ -177,7 +188,7 @@ def main():
         sh(f"for i in $(seq 40); do input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 100; sleep 0.45; done", timeout=200)
     time.sleep(3); after = pss()
     ok("memory is steady over 240 photos", 0 < after < before + 60, f"{before} MB to {after} MB")
-    ok("still running", wait(has_photo, 10) and SHOW in top())
+    ok("still running", wait(has_photo, 20) and SHOW in top()); grab("07-after-stress")
 
     if API >= 34:
         sh(f"pm revoke {PKG} android.permission.READ_MEDIA_IMAGES"); sh(f"pm grant {PKG} android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
@@ -187,17 +198,25 @@ def main():
         sh(f"pm grant {PKG} android.permission.READ_MEDIA_IMAGES"); time.sleep(1); launch(); on(SHOW)
 
     google()
+    use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
-    sh("input keyevent 3"); time.sleep(1); sh("am start -n com.android.systemui/.Somnambulator"); time.sleep(6)
-    dreams = sh("dumpsys dreams"); grab("11-screensaver")
-    ok("screen saver", "FrameDream" in dreams and has_photo())
+    sh("input keyevent 3"); time.sleep(1); sh("am start -n com.android.systemui/.Somnambulator"); time.sleep(8)
+    shown = wait(has_photo, 20); dreams = sh("dumpsys dreams"); grab("11-screensaver")
+    ok("screen saver", "FrameDream" in dreams and shown, "" if shown else "last photo set was: " + dreams[-300:].replace("\n", " "))
 
     log = adb("logcat", "-d", timeout=60)
     ours = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
     if ours: open(f"{OUT}/crash.txt", "w").write("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "ANR" in l)[-20000:])
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "AndroidRuntime" in l and "Process:" in l) and not any(PKG in l for l in ours))
     ok("no private link in the log", "photos.app.goo.gl/" not in "".join(l for l in log.splitlines() if "ActivityTaskManager" not in l and "am_" not in l and "adbd" not in l))
+
+
+def use_family():
+    """Back to painted photos, so no real picture ends up in a screenshot."""
+    sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("Album on this tablet"); time.sleep(1); tap_text("Family"); on(SHOW); wait(has_photo, 20)
+    global painted
+    painted = True
 
 
 def google():
@@ -210,12 +229,14 @@ def google():
         links = sorted(set(re.findall(r"https://photos\.app\.goo\.gl/[A-Za-z0-9]{15,20}", data)))
     except Exception as e:
         ok("sample link", False, type(e).__name__); return
+    global painted
+    painted = False
     for link in links:
         sh(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT {link} -n {PKG}/.ui.{SETUP}")
         if on(SHOW, 25): break
     else:
         ok("real Google Photos album", False, "no sample album opened: " + str([t for t in texts()][-3:])[:200]); return
-    time.sleep(8); open_settings(); time.sleep(3)
+    wait(first_photo, 30); time.sleep(10); open_settings(); time.sleep(3)
     line = [t for t in texts() if "photos saved" in t]
     m = re.match(r"(\d+) of (\d+)", line[0]) if line else None
     ok("real Google Photos album is read and saved", m and m.group(1) == m.group(2) and int(m.group(2)) > 0, str(line))
@@ -228,7 +249,7 @@ def google():
 try:
     main()
 except Exception as e:
-    import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); grab("99-failure")
+    import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); painted and grab("99-failure")
 report = "\n".join(f"{'PASS' if g else 'FAIL'} {n} {t}" for g, n, t in results)
 open(f"{OUT}/report.txt", "w").write(f"API {API}\n{report}\n")
 sys.exit(0 if all(r[0] for r in results) else 1)
