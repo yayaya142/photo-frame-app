@@ -1,0 +1,23 @@
+[versions]
+agp = "9.5.3"
+core = "1.20.0"
+activity = "1.13.1"
+work = "2.12.0"
+coroutines = "1.11.0"
+exif = "1.4.2"
+junit = "4.13.2"
+robolectric = "4.18.1"
+testCore = "1.7.0"
+
+[libraries]
+core = { module = "androidx.core:core-ktx", version.ref = "core" }
+activity = { module = "androidx.activity:activity", version.ref = "activity" }
+work = { module = "androidx.work:work-runtime", version.ref = "work" }
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+exif = { module = "androidx.exifinterface:exifinterface", version.ref = "exif" }
+junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+test-core = { module = "androidx.test:core", version.ref = "testCore" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

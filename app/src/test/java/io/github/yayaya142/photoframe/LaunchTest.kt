@@ -1,0 +1,154 @@
+package io.github.yayaya142.photoframe
+
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import io.github.yayaya142.photoframe.data.PhotoRepository
+import io.github.yayaya142.photoframe.data.Prefs
+import io.github.yayaya142.photoframe.show.SlideshowActivity
+import io.github.yayaya142.photoframe.system.StartReceiver
+import io.github.yayaya142.photoframe.ui.SettingsActivity
+import io.github.yayaya142.photoframe.ui.SetupActivity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
+
+@Config(sdk = [30, 33, 36], qualifiers = "w1280dp-h800dp-land-mdpi")
+class LaunchTest : ScreenTestBase() {
+    private fun open() = Robolectric.buildActivity(SlideshowActivity::class.java).setup().visible()
+    private val SlideshowActivity.shown get() = controller?.slides?.slide?.photos?.map { it.id }
+
+    @Test fun `with a source the photos come up at once`() {
+        configure()
+        http.offline = true
+        val a = open()
+        waitFor("first photo") { a.get().shown != null }
+        assertNull(shadowOf(a.get()).nextStartedActivity)
+        a.destroy()
+    }
+
+    @Test fun `without a source it asks for one`() {
+        val a = open()
+        assertEquals(SetupActivity::class.java.name, shadowOf(a.get()).nextStartedActivity.component!!.className)
+        a.destroy()
+    }
+
+    @Test fun `offline with a new process keeps playing without repeats`() {
+        configure()
+        http.offline = true
+        val seen = ArrayList<String>()
+        repeat(3) {
+            val a = open()
+            waitFor("first photo") { a.get().shown != null }
+            seen += a.get().shown!!
+            a.pause().stop().destroy()
+            // What was decoded ahead goes back into the round.
+            waitFor("return of the prepared photo") { app.repo.all().count { it.shown } == seen.size }
+        }
+        assertEquals(seen.size, seen.toSet().size)
+        assertEquals(seen.toSet(), PhotoRepository(ApplicationProvider.getApplicationContext(), Prefs(app)).all().filter { it.shown }.map { it.id }.toSet())
+    }
+
+    @Test fun `returning from the background continues`() {
+        configure()
+        val a = open()
+        waitFor("first photo") { a.get().shown != null }
+        val first = a.get().shown
+        a.pause().stop()
+        pass(60_000)
+        assertEquals("nothing moves in the background", first, a.get().shown)
+        a.restart().start().resume()
+        waitFor("another photo") { a.get().shown != first }
+        a.newIntent(Intent(Intent.ACTION_MAIN))
+        assertNull(shadowOf(a.get()).nextStartedActivity)
+        a.destroy()
+    }
+
+    @Test fun `photos change by themselves and by command`() {
+        configure()
+        app.prefs.intervalSec = 5
+        val a = open()
+        waitFor("first photo") { a.get().shown != null }
+        val c = a.get().controller!!
+        val first = a.get().shown
+        waitFor("automatic change") { a.get().shown != first }
+        val second = a.get().shown
+        c.previous()
+        waitFor("going back") { a.get().shown == first }
+        c.next()
+        waitFor("going forward") { a.get().shown == second }
+        a.destroy()
+    }
+
+    @Test fun `setup with a link leads to the slideshow`() {
+        val a = Robolectric.buildActivity(SetupActivity::class.java, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Our trip ${FakeAlbum.LINK}")).setup()
+        waitFor("connection") { a.get().isFinishing }
+        assertEquals(SlideshowActivity::class.java.name, shadowOf(a.get()).nextStartedActivity.component!!.className)
+        assertEquals(FakeAlbum.LINK, app.prefs.source!!.value)
+        assertEquals(24, app.repo.stats().total)
+        val s = open()
+        waitFor("first downloaded photo") { s.get().shown != null }
+        s.destroy()
+    }
+
+    @Test fun `setup explains a bad link and a dead album`() {
+        val a = Robolectric.buildActivity(SetupActivity::class.java, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://photos.google.com/album/x")).setup()
+        assertTrue(app.getString(R.string.private_link) in texts(a.get()))
+        http.status = 404
+        val b = Robolectric.buildActivity(SetupActivity::class.java, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, FakeAlbum.LINK)).setup()
+        waitFor("error") { app.getString(R.string.connect_unavailable) in texts(b.get()) }
+        assertNull(app.prefs.source)
+        a.destroy(); b.destroy()
+    }
+
+    @Test fun `settings apply when returning to the photos`() {
+        configure()
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        tapText(s.get(), R.string.fit_fill)
+        tapText(s.get(), R.string.show_clock)
+        assertEquals("FILL", Prefs(app).fit.name)
+        assertFalse(Prefs(app).showClock)
+        tapText(s.get(), R.string.play_now)
+        assertEquals(SlideshowActivity::class.java.name, shadowOf(s.get()).nextStartedActivity.component!!.className)
+        s.destroy()
+    }
+
+    @Test fun `a corrupt photo is skipped and fetched again`() {
+        configure(3)
+        app.repo.dir.listFiles()!!.take(2).forEach { it.writeText("damaged") }
+        app.prefs.lastSyncTry = System.currentTimeMillis()
+        val a = open()
+        waitFor("the good photo") { a.get().shown != null }
+        a.destroy()
+    }
+
+    @Test fun `starts after a reboot only when allowed`() {
+        configure()
+        val boot = Intent(Intent.ACTION_BOOT_COMPLETED)
+        fun started() = shadowOf(app).nextStartedActivity
+        StartReceiver().onReceive(app, boot)
+        assertNull(started())
+        app.prefs.startOnBoot = true
+        StartReceiver().onReceive(app, boot)
+        assertNull("needs the permission", started())
+        ShadowSettings.setCanDrawOverlays(true)
+        StartReceiver().onReceive(app, boot)
+        assertNotEquals(null, started())
+    }
+
+    @Test fun `the private link never reaches the log`() {
+        configure()
+        val a = open()
+        waitFor("first photo") { a.get().shown != null }
+        a.destroy()
+        for (log in org.robolectric.shadows.ShadowLog.getLogs()) {
+            assertFalse(log.msg.orEmpty().contains("goo.gl") || log.msg.orEmpty().contains("googleusercontent"))
+        }
+    }
+}

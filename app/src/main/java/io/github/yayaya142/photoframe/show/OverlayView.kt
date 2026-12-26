@@ -1,0 +1,167 @@
+package io.github.yayaya142.photoframe.show
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import io.github.yayaya142.photoframe.R
+import io.github.yayaya142.photoframe.data.ClockPlace
+import io.github.yayaya142.photoframe.data.ClockSize
+import io.github.yayaya142.photoframe.data.Photo
+import io.github.yayaya142.photoframe.data.Prefs
+import io.github.yayaya142.photoframe.ui.Lang
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Clock, date and photo details. Readable on any photo, and never still for long. */
+class OverlayView(context: Context) : FrameLayout(context) {
+    private val locale = Lang.of(context)
+    private val density = resources.displayMetrics.density
+    private val topShade = shade(GradientDrawable.Orientation.TOP_BOTTOM)
+    private val bottomShade = shade(GradientDrawable.Orientation.BOTTOM_TOP)
+    private val time = text("sans-serif-light")
+    private val date = text("sans-serif")
+    private val clockBox = column(time, date)
+    private val taken = text("sans-serif-medium")
+    private val place = text("sans-serif")
+    private val infoBox = column(taken, place)
+    private var clockAtTop = false
+    private var photos: List<Photo> = emptyList()
+    private lateinit var prefs: Prefs
+
+    /** Only a faint clock, for the night. */
+    var nightClock = false
+        set(value) { field = value; refresh() }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        addView(topShade); addView(bottomShade); addView(clockBox); addView(infoBox)
+    }
+
+    fun apply(prefs: Prefs) { this.prefs = prefs; layoutText(); refresh() }
+
+    fun setPhotos(photos: List<Photo>) { this.photos = photos; refresh() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (::prefs.isInitialized) post { layoutText(); refresh() }
+    }
+
+    private fun layoutText() {
+        if (width == 0) return
+        val base = min(width, height).toFloat()
+        val clock = base * when (prefs.clockSize) { ClockSize.SMALL -> .10f; ClockSize.MEDIUM -> .15f; ClockSize.LARGE -> .23f }
+        val small = (base * .030f).coerceIn(14 * density, 30 * density)
+        time.setTextSize(0, clock)
+        date.setTextSize(0, (clock * .24f).coerceAtLeast(small))
+        taken.setTextSize(0, small)
+        place.setTextSize(0, small * .88f)
+        shadow(time, clock * .05f); shadow(date, small * .25f); shadow(taken, small * .25f); shadow(place, small * .25f)
+
+        val place = prefs.clockPlace
+        clockAtTop = place == ClockPlace.TOP_START || place == ClockPlace.TOP_END
+        val clockEnd = place == ClockPlace.BOTTOM_END || place == ClockPlace.TOP_END
+        val margin = (base * .05f).toInt()
+        put(clockBox, if (clockAtTop) Gravity.TOP else Gravity.BOTTOM, clockEnd, margin)
+        // The details take the other bottom corner, so the two never meet.
+        put(infoBox, Gravity.BOTTOM, if (clockAtTop) clockEnd else !clockEnd, margin)
+        topShade.layoutParams = LayoutParams(-1, (height * .34f).toInt(), Gravity.TOP)
+        bottomShade.layoutParams = LayoutParams(-1, (height * .34f).toInt(), Gravity.BOTTOM)
+        infoBox.maxWidth((width * .5f).toInt())
+    }
+
+    private fun LinearLayout.maxWidth(px: Int) { taken.maxWidth = px; place.maxWidth = px }
+
+    private fun put(box: LinearLayout, vertical: Int, end: Boolean, margin: Int) {
+        val side = if (end) Gravity.END else Gravity.START
+        box.gravity = side
+        box.layoutParams = LayoutParams(-2, -2, vertical or side).apply { setMargins(margin, margin, margin, margin) }
+    }
+
+    /** Called every few seconds and with every photo. */
+    fun refresh() {
+        if (!::prefs.isInitialized) return
+        val now = ZonedDateTime.now()
+        val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
+        set(time, if (prefs.showClock || nightClock) now.format(DateTimeFormatter.ofPattern(pattern, locale)) else "")
+        set(date, if (prefs.showDate || nightClock) now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)) else "")
+        set(taken, if (prefs.showPhotoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString("  ·  ") else "")
+        set(place, if (prefs.showPlace && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString("  ·  ") else "")
+        val clockOn = time.visibility == View.VISIBLE || date.visibility == View.VISIBLE
+        val infoOn = taken.visibility == View.VISIBLE || place.visibility == View.VISIBLE
+        topShade.visibility = if (clockOn && clockAtTop && !nightClock) VISIBLE else GONE
+        bottomShade.visibility = if (!nightClock && (infoOn || clockOn && !clockAtTop)) VISIBLE else GONE
+        clockBox.alpha = if (nightClock) .45f else 1f
+        drift(now)
+    }
+
+    /** Walks slowly around a small circle, so no pixel shows the same white line all day. */
+    private fun drift(now: ZonedDateTime) {
+        val minute = now.toEpochSecond() / 60
+        val reach = min(width, height) * (if (nightClock) .10f else .018f)
+        val angle = minute * 0.7
+        val x = (cos(angle) * reach).toFloat()
+        val y = (sin(angle * 1.3) * reach).toFloat()
+        for (box in listOf(clockBox, infoBox)) {
+            if (nightClock) {
+                box.translationX = x + if (box.layoutDirectionIsEnd()) -reach else reach
+                box.translationY = y + if (clockAtTop) reach else -reach
+            } else { box.translationX = x; box.translationY = y }
+        }
+    }
+
+    private fun View.layoutDirectionIsEnd(): Boolean {
+        val end = (layoutParams as LayoutParams).gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK == Gravity.END
+        return end != (this@OverlayView.layoutDirection == LAYOUT_DIRECTION_RTL)
+    }
+
+    private fun dateOf(photo: Photo, today: LocalDate): String? {
+        if (photo.takenAt == 0L) return null
+        val zone: ZoneId = photo.tzOffsetMs?.let { ZoneOffset.ofTotalSeconds(it / 1000) } ?: ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(photo.takenAt).atZone(zone).toLocalDate()
+        val text = day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale))
+        val years = today.year - day.year
+        if (years < 1 || day.month != today.month || day.dayOfMonth != today.dayOfMonth) return text
+        return if (years == 1) context.getString(R.string.years_ago_one) else context.getString(R.string.years_ago_many, years)
+    }
+
+    private fun set(view: TextView, text: String) {
+        if (view.text.toString() != text) view.text = text
+        view.visibility = if (text.isEmpty()) GONE else VISIBLE
+    }
+
+    private fun shadow(view: TextView, radius: Float) = view.setShadowLayer(radius.coerceIn(2f, 24f), 0f, radius * .3f, 0xB0000000.toInt())
+
+    private fun text(font: String) = TextView(context).apply {
+        typeface = Typeface.create(font, Typeface.NORMAL)
+        setTextColor(Color.WHITE)
+        includeFontPadding = false
+        fontFeatureSettings = "tnum"
+    }
+
+    private fun column(vararg children: TextView) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipToPadding = false; clipChildren = false
+        children.forEachIndexed { i, v ->
+            addView(v, LinearLayout.LayoutParams(-2, -2).apply { if (i > 0) topMargin = (6 * density).toInt() })
+        }
+    }
+
+    private fun shade(direction: GradientDrawable.Orientation) = View(context).apply {
+        background = GradientDrawable(direction, intArrayOf(0x99000000.toInt(), 0x47000000, 0))
+    }
+}

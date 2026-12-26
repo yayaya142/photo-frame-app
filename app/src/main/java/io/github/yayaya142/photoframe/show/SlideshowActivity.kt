@@ -1,0 +1,83 @@
+package io.github.yayaya142.photoframe.show
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import io.github.yayaya142.photoframe.app
+import io.github.yayaya142.photoframe.sync.SyncWorker
+import io.github.yayaya142.photoframe.ui.Lang
+import io.github.yayaya142.photoframe.ui.SettingsActivity
+import io.github.yayaya142.photoframe.ui.SetupActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The front door: with a source it shows photos right away, without one it asks for it. */
+class SlideshowActivity : ComponentActivity() {
+    internal var controller: SlideshowController? = null
+    private var language: String? = null
+
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Lang.wrap(base))
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        language = app.prefs.language
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val root = FrameLayout(this)
+        setContentView(root)
+        controller = SlideshowController(
+            this, root, lifecycleScope,
+            onTap = { false },
+            onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+            setBrightness = { value -> window.attributes = window.attributes.apply { screenBrightness = value } },
+        )
+        // Not needed for the first photo, so it does not get to delay it.
+        lifecycleScope.launch(Dispatchers.IO) { delay(4_000); SyncWorker.schedule(applicationContext) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (app.prefs.source == null) {
+            startActivity(Intent(this, SetupActivity::class.java))
+            return
+        }
+        if (language != app.prefs.language) { recreate(); return }
+        controller?.start()
+    }
+
+    override fun onStop() {
+        controller?.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        controller?.release()
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.insetsController?.run {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsets.Type.systemBars())
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val c = controller ?: return super.onKeyDown(keyCode, event)
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_SPACE -> c.next()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> c.previous()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> c.tap()
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        return true
+    }
+}
