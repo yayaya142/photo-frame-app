@@ -39,7 +39,9 @@ jobs:
           if [ -f app-release.apk ]; then
             APK="photo-frame-slideshow-$VERSION.apk"
             mv app-release.apk "$APK"
-            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee certs.txt
+            # Another key would force everyone to uninstall before updating.
+            grep -q 74af01afe24da2bb9c8353b6e9c6f90e3ae8ef203e7e701847c089f1392ef70a certs.txt
             gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
           else
             echo "::warning::KEYSTORE_BASE64 is not set. A draft with the unsigned APK was created; sign it and publish by hand."

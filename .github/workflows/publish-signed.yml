@@ -1,0 +1,31 @@
+name: Publish signed draft
+# Only needed while the signing key is not in the Actions secrets: takes an APK that was signed
+# elsewhere (branch signed-apk), proves it is the one the Release workflow built, and publishes it.
+on:
+  workflow_dispatch:
+    inputs: { version: { description: "Version, such as 1.0.0", required: true } }
+permissions: { contents: write }
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: "${{ github.token }}", V: "${{ inputs.version }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: signed-apk }
+      - name: Same content, right key
+        run: |
+          APK="photo-frame-slideshow-$V.apk"
+          gh release download "v$V" -p app-release-unsigned.apk
+          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$B/apksigner" verify --min-sdk-version 30 --print-certs "$APK" | tee certs.txt
+          grep -q 74af01afe24da2bb9c8353b6e9c6f90e3ae8ef203e7e701847c089f1392ef70a certs.txt
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          def content(p):
+              z = zipfile.ZipFile(p)
+              return {n: z.read(n) for n in z.namelist() if not n.startswith("META-INF/") or n.endswith(".version")}
+          assert content(sys.argv[1]) == content("app-release-unsigned.apk"), "not the APK that Actions built"
+          PY
+          gh release upload "v$V" "$APK"
+          gh release delete-asset "v$V" app-release-unsigned.apk --yes
+          gh release edit "v$V" --draft=false --latest
