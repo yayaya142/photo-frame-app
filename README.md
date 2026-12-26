@@ -38,7 +38,7 @@
 ## פיתוח
 - בדיקות: `./gradlew testDebugUnitTest`
 - בדיקה מול אלבומים אמיתיים, עם קובץ קישורים שנמצא מחוץ לריפו: `ALBUM_LINKS=/path/links.txt ./gradlew testDebugUnitTest --tests '*LiveAlbumTest'`
-- גרסה חדשה: מעדכנים את `appVersion` ב-`app/build.gradle.kts`, דוחפים, ואז תגית `vX.Y.Z`. ‏GitHub Actions בונה, חותם ומפרסם.
+- גרסה חדשה: מעלים את `appVersion` ב-`app/build.gradle.kts`, דוחפים, ואז Actions ← Release ← Run workflow. ‏GitHub Actions בונה, חותם ומפרסם.
 - חתימה: המפתח **לא** נמצא בריפו. הוא נשמר ב-Actions secrets בשם `KEYSTORE_BASE64` ו-`KEYSTORE_PASSWORD`. צריך לשמור ממנו עותק: בלעדיו אי אפשר לעדכן בלי למחוק את האפליקציה.
 
 ההחלטות וההסברים נמצאים ב-[DECISIONS.md](DECISIONS.md). הסמלים בממשק: Material Icons של Google, ברישיון Apache 2.0.

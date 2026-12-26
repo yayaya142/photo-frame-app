@@ -1,17 +1,23 @@
 name: Release
-# Push a tag such as v1.0.0 (it must match appVersion in app/build.gradle.kts).
+# Actions > Release > Run workflow. Publishes the version written in app/build.gradle.kts.
 on:
-  push: { tags: ["v*"] }
+  workflow_dispatch:
 permissions: { contents: write }
 
 jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Check the version
-        run: grep -q "val appVersion = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - name: Read the version
+        run: |
+          VERSION=$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app/build.gradle.kts)
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "::error::v$VERSION was already released. Raise appVersion first."; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
@@ -27,15 +33,15 @@ jobs:
           ./gradlew --no-build-cache testDebugUnitTest assembleRelease
           rm -f "$RUNNER_TEMP/release.p12"
       - name: Publish; only a draft while the signing key is missing
-        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cd app/build/outputs/apk/release
+          TITLE="Photo Frame Slideshow $VERSION"
           if [ -f app-release.apk ]; then
-            APK="photo-frame-slideshow-${GITHUB_REF_NAME#v}.apk"
+            APK="photo-frame-slideshow-$VERSION.apk"
             mv app-release.apk "$APK"
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK"
-            gh release create "$GITHUB_REF_NAME" "$APK" --title "Photo Frame Slideshow ${GITHUB_REF_NAME#v}" --generate-notes
+            gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
           else
             echo "::warning::KEYSTORE_BASE64 is not set. A draft with the unsigned APK was created; sign it and publish by hand."
-            gh release create "$GITHUB_REF_NAME" app-release-unsigned.apk --draft --title "Photo Frame Slideshow ${GITHUB_REF_NAME#v}" --generate-notes
+            gh release create "v$VERSION" app-release-unsigned.apk --draft --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
           fi
