@@ -30,6 +30,10 @@ class SlideshowActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         language = app.prefs.language
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // A frame started by Tasker should show photos even if the tablet was dark and locked.
+        // The settings stay behind the lock.
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         val root = FrameLayout(this)
         setContentView(root)
         controller = SlideshowController(

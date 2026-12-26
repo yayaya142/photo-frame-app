@@ -181,6 +181,12 @@ def main():
     ok("new and removed device photos are noticed", "15 photos" in found, str(found))
     launch(); on(SHOW)
 
+    sh("svc power stayon false"); sh("input keyevent 223"); time.sleep(4)
+    asleep = "mWakefulness=Asleep" in sh("dumpsys power") or "mWakefulness=Dozing" in sh("dumpsys power")
+    launch(); time.sleep(4); awake = "mWakefulness=Awake" in sh("dumpsys power")
+    ok("opening turns a dark screen on", asleep and awake and wait(has_photo, 15), f"asleep {asleep}, awake {awake}")
+    sh("svc power stayon true")
+
     w, h = size()
     turned = 0 if w < h else 1
     for rotation in (1, 0):
@@ -215,7 +221,7 @@ def main():
     ours = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
     if ours: open(f"{OUT}/crash.txt", "w").write("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "ANR" in l)[-20000:])
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "AndroidRuntime" in l and "Process:" in l) and not any(PKG in l for l in ours))
-leaks = sorted({l[:19] and " ".join(l.split()[4:6]) for l in log.splitlines() if "photos.app.goo.gl/" in l and re.search(rf"\b{pid()}\b", l)})
+    leaks = sorted({l[:19] and " ".join(l.split()[4:6]) for l in log.splitlines() if "photos.app.goo.gl/" in l and re.search(rf"\b{pid()}\b", l)})
     ok("the app does not log the private link", not leaks, str(leaks))
 
 

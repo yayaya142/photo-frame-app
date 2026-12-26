@@ -129,7 +129,8 @@ class SlideshowController(
         controls.setPaused(false)
         controls.place(atBottom = prefs.clockPlace == ClockPlace.TOP_START || prefs.clockPlace == ClockPlace.TOP_END)
         slides.motion = prefs.motion
-        slides.slideMs = prefs.intervalSec * 1000L + TRANSITION_MS
+        // Over many minutes the motion would be invisible and only keep the tablet warm.
+        slides.slideMs = minOf(prefs.intervalSec, 60) * 1000L + TRANSITION_MS
         slides.paused = false
         overlay.apply(prefs)
         updateNight()
