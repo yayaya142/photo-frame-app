@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
@@ -94,21 +95,21 @@ class SettingsActivity : ComponentActivity() {
         val syncButton = kit.button(getString(R.string.sync_now), primary = false) { app.sync.request(byUser = true); refresh() }
         live += {
             val now = prefs.source ?: source
-            title.text = now.title.ifEmpty {
+            title.update(now.title.ifEmpty {
                 getString(if (now.type == SourceType.GOOGLE) R.string.google_title else if (now.type == SourceType.FOLDER) R.string.folder else R.string.all_photos)
-            }
+            })
             val s = app.repo.stats()
-            counts.text = if (now.type == SourceType.GOOGLE) getString(R.string.photos_saved, s.ready, s.total, size(s.bytes)) else getString(R.string.photos_count, s.total)
+            counts.update(if (now.type == SourceType.GOOGLE) getString(R.string.photos_saved, s.ready, s.total, size(s.bytes)) else getString(R.string.photos_count, s.total))
             val state = app.sync.state.value
             syncButton.isEnabled = state is SyncState.Idle
             syncButton.alpha = if (syncButton.isEnabled) 1f else .5f
             val error = prefs.lastSyncError
             status.setTextColor(kit.color(if (error.isNotEmpty() && state is SyncState.Idle) R.color.danger else R.color.muted))
-            status.text = when (state) {
+            status.update(when (state) {
                 is SyncState.Listing -> getString(R.string.syncing_list, state.found)
                 is SyncState.Downloading -> getString(R.string.syncing_download, state.done, state.total)
                 SyncState.Idle -> listOfNotNull(message(this, error).takeIf { error.isNotEmpty() }, lastSync()).joinToString("\n")
-            }
+            })
         }
         lifecycleScope.launch {
             val photo = withContext(Dispatchers.IO) { app.repo.all().filter { it.ready }.randomOrNull() } ?: return@launch
@@ -221,7 +222,7 @@ class SettingsActivity : ComponentActivity() {
         live += {
             val count = app.repo.stats().hidden
             hidden.visibility = if (count == 0) View.GONE else View.VISIBLE
-            ((hidden.getChildAt(0) as LinearLayout).getChildAt(0) as android.widget.TextView).text = getString(R.string.hidden_photos, count)
+            ((hidden.getChildAt(0) as LinearLayout).getChildAt(0) as TextView).update(getString(R.string.hidden_photos, count))
         }
         val free = size(StatFs(filesDir.path).availableBytes)
         val limit = kit.choice(
@@ -277,10 +278,10 @@ class SettingsActivity : ComponentActivity() {
             val working = s == UpdateState.Checking || s is UpdateState.Downloading || s == UpdateState.Installing
             button.isEnabled = !working
             button.alpha = if (working) .5f else 1f
-            button.text = getString(if (s is UpdateState.Available) R.string.upd_install else R.string.check_updates)
+            button.update(getString(if (s is UpdateState.Available) R.string.upd_install else R.string.check_updates))
             status.visibility = if (s == UpdateState.Idle) View.GONE else View.VISIBLE
             status.setTextColor(kit.color(if (s is UpdateState.Failed) R.color.danger else if (s is UpdateState.Available) R.color.accent else R.color.muted))
-            status.text = when (s) {
+            status.update(when (s) {
                 UpdateState.Idle -> ""
                 UpdateState.Checking -> getString(R.string.upd_checking)
                 UpdateState.Latest -> getString(R.string.upd_latest)
@@ -290,7 +291,7 @@ class SettingsActivity : ComponentActivity() {
                 UpdateState.Failed.NETWORK -> getString(R.string.upd_failed_network)
                 UpdateState.Failed.VERIFY -> getString(R.string.upd_failed_verify)
                 UpdateState.Failed.INSTALL -> getString(R.string.upd_failed_install)
-            }
+            })
         }
         return kit.column(
             kit.section(getString(R.string.section_about), kit.item(getString(R.string.version, BuildConfig.VERSION_NAME), status, button)),
@@ -298,6 +299,8 @@ class SettingsActivity : ComponentActivity() {
         )
     }
 
+    /** Setting equal text would still wake up screen readers and the layout. */
+    private fun TextView.update(value: String) { if (text.toString() != value) text = value }
     private fun refresh() = live.forEach { it() }
     private fun size(bytes: Long): String = Formatter.formatShortFileSize(this, bytes)
     private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

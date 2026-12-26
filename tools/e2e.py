@@ -62,8 +62,8 @@ def has_photo(img=None):
 
 def nodes():
     for _ in range(4):
-        sh("uiautomator dump /sdcard/ui.xml")
-        text = adb("exec-out", "cat", "/sdcard/ui.xml")
+        sh("rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml")
+        text = adb("exec-out", "cat", "/data/local/tmp/ui.xml")
         if text.startswith("<?xml"):
             return list(ET.fromstring(text).iter("node"))
         time.sleep(1)
@@ -129,13 +129,19 @@ def push(i, w=1600, h=1200):
 def scan(): sh("content call --method scan_volume --uri content://media --arg external_primary")
 
 
+def pid(): return sh(f"pidof {PKG}").strip() or "none"
+
+
 def pss():
     m = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", sh(f"dumpsys meminfo {PKG}")); return int(m.group(1)) // 1024 if m else -1
 
 
 def main():
     sh("settings put global window_animation_scale 1"); sh("svc power stayon true"); sh("input keyevent 82")
-    sh("settings put system accelerometer_rotation 0"); sh("mkdir -p /sdcard/Pictures/Family")
+    sh("settings put system accelerometer_rotation 0"); 
+    # Android's own one-time "Viewing full screen" message; a person taps "Got it".
+    sh("settings put secure immersive_mode_confirmations confirmed")
+    ok("shared storage", wait(lambda: "yes" in sh("mkdir -p /sdcard/Pictures/Family && touch /sdcard/Pictures/Family/.t && rm /sdcard/Pictures/Family/.t && echo yes"), 120, 3))
     for i in range(14): push(i, *((1200, 1600) if i % 3 == 0 else (1600, 1200)))
     scan()
     adb("install", APK, check=True, timeout=180)
@@ -201,15 +207,16 @@ def main():
     use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
-    sh("input keyevent 3"); time.sleep(1); sh("am start -n com.android.systemui/.Somnambulator"); time.sleep(8)
+    sh("input keyevent 3"); time.sleep(1); sh("cmd dreams start-dreaming" if API >= 33 else "am start -n com.android.systemui/.Somnambulator"); time.sleep(8)
     shown = wait(has_photo, 20); dreams = sh("dumpsys dreams"); grab("11-screensaver")
-    ok("screen saver", "FrameDream" in dreams and shown, "" if shown else "last photo set was: " + dreams[-300:].replace("\n", " "))
+    ok("screen saver", "FrameDream" in dreams and shown, "" if shown else " / ".join(l[-160:] for l in adb("logcat", "-d").splitlines() if "ream" in l and ("Dream" in l[:60] or "dream" in l[:60]))[-700:])
 
     log = adb("logcat", "-d", timeout=60)
     ours = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
     if ours: open(f"{OUT}/crash.txt", "w").write("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "ANR" in l)[-20000:])
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "AndroidRuntime" in l and "Process:" in l) and not any(PKG in l for l in ours))
-    ok("no private link in the log", "photos.app.goo.gl/" not in "".join(l for l in log.splitlines() if "ActivityTaskManager" not in l and "am_" not in l and "adbd" not in l))
+leaks = sorted({l[:19] and " ".join(l.split()[4:6]) for l in log.splitlines() if "photos.app.goo.gl/" in l and re.search(rf"\b{pid()}\b", l)})
+    ok("the app does not log the private link", not leaks, str(leaks))
 
 
 def use_family():

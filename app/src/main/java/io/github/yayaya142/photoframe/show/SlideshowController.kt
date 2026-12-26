@@ -249,6 +249,7 @@ class SlideshowController(
         val boxH = if (photos.size > 1 && w < h) h / 2 - gap else h
         val maxCrop = when {
             prefs.fit == FitMode.FILL -> 1f
+            prefs.fit == FitMode.BLUR -> MAX_CROP_WHOLE
             photos.size > 1 -> MAX_CROP_PAIR
             else -> MAX_CROP
         }
@@ -419,8 +420,10 @@ class SlideshowController(
         const val MAX_HISTORY = 60
         const val MAX_ATTEMPTS = 8
         const val TOP_UP_EVERY = 10
-        /** Up to this much is trimmed silently, instead of framing a photo that almost fits. */
-        const val MAX_CROP = .13f
+        /** Lets an ordinary 4:3 photo fill a 16:10 tablet instead of getting two thin strips. */
+        const val MAX_CROP = .175f
+        /** "Nothing is cut off": only a difference nobody can see. */
+        const val MAX_CROP_WHOLE = .02f
         const val MAX_CROP_PAIR = .34f
         val RANDOM_CHOICES = listOf(Transition.FADE, Transition.SLIDE, Transition.ZOOM, Transition.BLACK)
     }
