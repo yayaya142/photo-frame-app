@@ -199,6 +199,7 @@ class SlideshowController(
         waiting.visibility = View.GONE
         slides.show(slide, transition, ms, direction)
         overlay.setPhotos(slide.photos)
+        findPlaces(slide)
         if (stored == 0) slides.post {
             Log.i(TAG, "First photo ${SystemClock.uptimeMillis() - startedAt} ms after opening, ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms after process start")
         }
@@ -275,11 +276,27 @@ class SlideshowController(
         return if (frames.isEmpty()) null else Slide(frames.map { f -> Frame(repo.get(f.photo.id) ?: f.photo, f.bitmap, f.backdrop) })
     }
 
+    /** Folders do not say how large a photo is; now that it is decoded, pairs can use it. */
     private fun learn(photo: Photo, frame: Frame) {
-        if (!photo.isLocal) return
-        val place = if (photo.place == null && prefs.showPlace) Places.find(context, photo, Lang.of(context)) else photo.place
-        val known = photo.width > 0 && photo.height > 0
-        repo.setDetails(photo.id, if (known) photo.width else frame.bitmap.width, if (known) photo.height else frame.bitmap.height, place)
+        if (photo.isLocal && (photo.width <= 0 || photo.height <= 0)) {
+            repo.setDetails(photo.id, frame.bitmap.width, frame.bitmap.height, photo.place)
+        }
+    }
+
+    /** Looking up a place may need the network, so it happens while the photo is already shown. */
+    private fun findPlaces(slide: Slide) {
+        if (!prefs.showPlace) return
+        val unknown = slide.photos.filter { it.isLocal && it.place == null }.ifEmpty { return }
+        scope.launch {
+            val photos = withContext(Dispatchers.IO) {
+                for (p in unknown) {
+                    val now = repo.get(p.id) ?: continue
+                    Places.find(context, now, Lang.of(context))?.let { repo.setDetails(now.id, now.width, now.height, it) }
+                }
+                slide.photos.map { repo.get(it.id) ?: it }
+            }
+            if (slides.slide === slide) overlay.setPhotos(photos)
+        }
     }
 
     private fun discardPrepared() {

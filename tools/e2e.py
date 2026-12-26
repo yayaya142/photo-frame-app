@@ -56,7 +56,7 @@ def grab(name=None):
 def has_photo(img=None):
     """The painted test photos are bright and colourful; waiting and empty screens are not."""
     img = (img or grab()).resize((64, 40))
-    px = list(img.getdata())
+    raw = img.tobytes(); px = [raw[i:i + 3] for i in range(0, len(raw), 3)]
     return sum(max(p) > 90 and max(p) - min(p) > 25 for p in px) > len(px) * 0.4
 
 
@@ -141,6 +141,8 @@ def main():
     sh("settings put system accelerometer_rotation 0"); 
     # Android's own one-time "Viewing full screen" message; a person taps "Got it".
     sh("settings put secure immersive_mode_confirmations confirmed")
+    # The emulator's launcher sometimes hangs on slow machines; its dialog would cover the app.
+    sh("settings put global hide_error_dialogs 1")
     ok("shared storage", wait(lambda: "yes" in sh("mkdir -p /sdcard/Pictures/Family && touch /sdcard/Pictures/Family/.t && rm /sdcard/Pictures/Family/.t && echo yes"), 120, 3))
     for i in range(14): push(i, *((1200, 1600) if i % 3 == 0 else (1600, 1200)))
     scan()
@@ -213,6 +215,7 @@ def main():
     use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
+    if API >= 33: adb("root"); time.sleep(4); adb("wait-for-device")
     sh("input keyevent 3"); time.sleep(1); sh("cmd dreams start-dreaming" if API >= 33 else "am start -n com.android.systemui/.Somnambulator"); time.sleep(8)
     shown = wait(has_photo, 20); dreams = sh("dumpsys dreams"); grab("11-screensaver")
     ok("screen saver", "FrameDream" in dreams and shown, "" if shown else " / ".join(l[-160:] for l in adb("logcat", "-d").splitlines() if "ream" in l and ("Dream" in l[:60] or "dream" in l[:60]))[-700:])
@@ -249,12 +252,12 @@ def google():
         if on(SHOW, 25): break
     else:
         ok("real Google Photos album", False, "no sample album opened: " + str([t for t in texts()][-3:])[:200]); return
-    wait(first_photo, 30); time.sleep(10); open_settings(); time.sleep(3)
-    line = [t for t in texts() if "photos saved" in t]
+    wait(first_photo, 30); time.sleep(10); opened = open_settings()
+    line = wait(lambda: [t for t in texts() if "photos saved" in t], 30, 3)
     m = re.match(r"(\d+) of (\d+)", line[0]) if line else None
-    ok("real Google Photos album is read and saved", m and m.group(1) == m.group(2) and int(m.group(2)) > 0, str(line))
+    ok("real Google Photos album is read and saved", m and m.group(1) == m.group(2) and int(m.group(2)) > 0, str(line) if line else f"opened {opened}, now {top()}, {len(texts())} texts")
     sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch(); time.sleep(4)
-    shot = grab().resize((32, 20)); bright = sum(max(p) > 60 for p in shot.getdata())
+    shot = grab().resize((32, 20)); raw = shot.tobytes(); bright = sum(max(raw[i:i + 3]) > 60 for i in range(0, len(raw), 3))
     ok("Google album plays without a network", SHOW in top() and bright > 100, f"{bright}/640 bright")
     sh("cmd connectivity airplane-mode disable")
 
