@@ -45,6 +45,7 @@ import io.github.yayaya142.photoframe.google.AlbumLink
 import io.github.yayaya142.photoframe.local.DeviceAlbum
 import io.github.yayaya142.photoframe.local.LocalAlbums
 import io.github.yayaya142.photoframe.local.PhotoAccess
+import io.github.yayaya142.photoframe.local.PickedPhotos
 import io.github.yayaya142.photoframe.show.MiniScreen
 import io.github.yayaya142.photoframe.show.SlideshowActivity
 import io.github.yayaya142.photoframe.sync.SyncError
@@ -271,7 +272,11 @@ class SetupActivity : ComponentActivity() {
         if (uris.isEmpty()) return
         step = Step.PICK
         // The copying goes on in the background when this screen is left.
-        val copying = app.sync.addPicked(uris.distinct())
+        val chosen = uris.distinct()
+        val copying = app.sync.addPicked(chosen)
+        // A few photos are enough to begin; the others join while the slideshow runs. That needs
+        // access that outlives this screen: Android's picker gives it, sharing does not.
+        val early = PickedPhotos.held(this, chosen)
         val progress = showProgress(getString(R.string.syncing_download, 0, uris.size))
         work?.cancel()
         work = lifecycleScope.launch {
@@ -279,8 +284,12 @@ class SetupActivity : ComponentActivity() {
                 app.sync.state.collect { if (it is SyncState.Downloading) progress.text = getString(R.string.syncing_download, it.done, it.total) }
             }
             try {
-                val saved = copying.await()
-                if (saved < uris.distinct().size) toast(getString(R.string.picked_some, saved, uris.distinct().size))
+                while (early && !copying.isCompleted && ((app.sync.state.value as? SyncState.Downloading)?.done ?: 0) < ENOUGH) delay(100)
+                if (early && !copying.isCompleted && app.prefs.sourceType == SourceType.PICKED && app.repo.stats().ready > 0) {
+                    // This screen is about to close, so the rest is reported by the app itself.
+                    val app = app
+                    app.scope.launch(Dispatchers.Main) { runCatching { copying.await() }.onSuccess { app.reportPicked(it, chosen.size) } }
+                } else app.reportPicked(copying.await(), chosen.size)
                 openSlideshow()
             } catch (e: CancellationException) {
                 throw e
@@ -492,10 +501,16 @@ class SetupActivity : ComponentActivity() {
         },
     )
 
+    private fun Context.reportPicked(saved: Int, chosen: Int) {
+        if (saved < chosen) Toast.makeText(this, getString(R.string.picked_some, saved, chosen), Toast.LENGTH_LONG).show()
+    }
+
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     companion object {
         /** Asks right away for more photos. */
         const val ADD = "add"
+        /** With this many copied photos the slideshow can begin. */
+        private const val ENOUGH = 3
     }
 }

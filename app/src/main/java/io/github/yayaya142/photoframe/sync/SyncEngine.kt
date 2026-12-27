@@ -1,6 +1,7 @@
 package io.github.yayaya142.photoframe.sync
 
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -235,6 +236,7 @@ class SyncEngine(
         val edge = Images.cacheEdge(context)
         var saved = 0
         var failure: Exception? = null
+        val later = ArrayList<Uri>()
         try {
             uris.forEachIndexed { i, uri ->
                 currentCoroutineContext().ensureActive()
@@ -252,10 +254,12 @@ class SyncEngine(
                     } finally {
                         copy.file.delete()
                     }
-                } catch (e: IOException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) { // Whatever another app's provider throws.
                     failure = e // One photo that cannot be read must not cost the others.
-                } catch (e: SecurityException) {
-                    failure = e
+                    // Without internet a photo in the cloud keeps its access and waits for the next sync.
+                    if (e !is ImageDecoder.DecodeException && !isOnline()) { later += uri; return@forEachIndexed }
                 }
                 PickedPhotos.letGo(context, uri)
             }
@@ -266,8 +270,10 @@ class SyncEngine(
         } finally {
             _state.value = SyncState.Idle
         }
+        // Nothing continues by itself before there is a first photo.
+        if (prefs.sourceType != SourceType.PICKED) later.forEach { PickedPhotos.letGo(context, it) }
         if (saved == 0) throw failure ?: EmptyAlbumException()
-        prefs.lastSyncError = ""
+        prefs.lastSyncError = if (later.isEmpty()) "" else SyncError.OFFLINE.name
         prefs.lastSyncOk = now()
         return saved
     }

@@ -3,6 +3,7 @@
 
 e2e.py app.apk outdir           the whole app
 e2e.py old.apk outdir update    updating from an older published release with the button in the settings
+e2e.py app.apk outdir soak 150  the slideshow left alone for 150 minutes, a new photo every five seconds
 """
 import io, os, re, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
@@ -255,6 +256,43 @@ def main():
     ok("the app does not log the private link", not leaks, str(leaks))
 
 
+def google_photos_app():
+    """Choosing inside the real Google Photos app. Without an account it offers what is on the tablet."""
+    sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("My Google Photos"); time.sleep(2); grab("30-choices")
+    if not tap_text("Choose inside Google Photos", seconds=5): print("Google Photos is not offered here"); return
+    for i in range(5):  # Its first start asks a few things.
+        time.sleep(6); grab(f"31-google-photos-{i}")
+        print("Google Photos shows", top(), str([n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])[:700], flush=True)
+        if not tap_text("Skip", "Not now", "Don't allow", "Got it", "No thanks", "Allow all", "Allow", "Use without an account", seconds=1): break
+    sh(f"am force-stop com.google.android.apps.photos"); launch(); on(SHOW)
+
+
+def soak(minutes):
+    first_run()
+    google_photos_app()
+    open_settings(); w, h = size()
+    for _ in range(12):
+        if tap_text("5s", seconds=0, above=.85): break
+        sh(f"input swipe {w * 2 // 3} {h * 3 // 4} {w * 2 // 3} {h // 3} 500"); time.sleep(1)
+    time.sleep(1); grab("40-interval"); launch(); on(SHOW); time.sleep(20)
+    start, process, memory, shown, seen = time.time(), pid(), [], 0, set()
+    checks = 0
+    while time.time() - start < minutes * 60:
+        time.sleep(120); checks += 1
+        memory.append(pss())
+        img = grab(); shown += has_photo(img) and SHOW in top()
+        seen.add(img.crop((img.width // 4, 0, img.width * 3 // 4, img.height // 2)).resize((8, 8)).quantize(8).tobytes())
+        if checks % 10 == 0: print(f"{checks * 2} minutes: {memory[-1]} MB, cpu", " ".join(sh(f"top -b -n 1 -p {pid()} | tail -1").split())[:120], flush=True)
+    grab("41-after")
+    early, late = sorted(memory[2:12])[5], sorted(memory[-10:])[5]
+    ok("the same process ran all the time", pid() == process, f"{process}, {pid()}")
+    ok("a photo at every look", shown == checks, f"{shown} of {checks}")
+    ok("photos keep changing", len(seen) > 5, f"{len(seen)} different pictures")
+    ok("memory does not grow", late < early + 25, f"{early} MB in the first minutes, {late} MB at the end, highest {max(memory)} MB")
+    log = adb("logcat", "-d", timeout=60)
+    ok("no crashes", not any(PKG in l for l in log.splitlines() if "ANR in" in l or ("AndroidRuntime" in l and "Process:" in l)))
+
+
 def version(): return "".join(re.findall(r"versionName=(\S+)", sh(f"dumpsys package {PKG}"))[:1])
 
 
@@ -345,7 +383,9 @@ def google():
 
 
 try:
-    update() if "update" in sys.argv[3:] else main()
+    if "update" in sys.argv[3:]: update()
+    elif "soak" in sys.argv[3:]: soak(int(sys.argv[4]))
+    else: main()
 except Exception as e:
     import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); painted and grab("99-failure")
 report = "\n".join(f"{'PASS' if g else 'FAIL'} {n} {t}" for g, n, t in results)

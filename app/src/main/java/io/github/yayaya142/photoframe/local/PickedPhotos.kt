@@ -66,6 +66,9 @@ object PickedPhotos {
         runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
+    /** Whether access outlives the screen that got it. Android's picker allows that, sharing does not. */
+    fun held(context: Context, uris: List<Uri>): Boolean = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri }.containsAll(uris)
+
     /** Photos whose copying was cut off, for example because the tablet was switched off. */
     fun waiting(context: Context): List<Uri> = context.contentResolver.persistedUriPermissions
         .filter { it.isReadPermission && !DocumentsContract.isTreeUri(it.uri) }.map { it.uri }

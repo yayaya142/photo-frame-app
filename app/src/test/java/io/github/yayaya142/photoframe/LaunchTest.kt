@@ -162,6 +162,26 @@ class LaunchTest : ScreenTestBase() {
         a.destroy()
     }
 
+    @Test fun `copying that lost the internet continues later`() {
+        val resolver = org.robolectric.Shadows.shadowOf(app.contentResolver)
+        val network = app.getSystemService(android.net.ConnectivityManager::class.java)
+        val info = network.activeNetworkInfo
+        val uris = (1..4).map { i -> android.net.Uri.parse("content://picker/2$i").also { u -> resolver.registerInputStreamSupplier(u) {
+            if (i > 2 && network.activeNetwork == null) throw java.io.IOException("offline")
+            if (i == 2) org.robolectric.Shadows.shadowOf(network).setActiveNetworkInfo(null) // It breaks off here.
+            photo(i).inputStream()
+        } } }
+        val job = app.sync.addPicked(uris)
+        waitFor("copying") { job.isCompleted }
+        assertEquals(2, app.repo.stats().ready)
+        assertEquals(2, app.contentResolver.persistedUriPermissions.size)
+        org.robolectric.Shadows.shadowOf(network).setActiveNetworkInfo(info)
+        kotlinx.coroutines.runBlocking { assertEquals(null, app.sync.sync()) }
+        assertEquals(4, app.repo.stats().ready)
+        assertEquals("", app.prefs.lastSyncError)
+        assertEquals(0, app.contentResolver.persistedUriPermissions.size)
+    }
+
     @Test fun `a failed pick keeps the album that works`() {
         configure(3)
         val broken = android.net.Uri.parse("content://picker/98")
