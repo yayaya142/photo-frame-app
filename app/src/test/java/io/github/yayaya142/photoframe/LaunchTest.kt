@@ -121,6 +121,37 @@ class LaunchTest : ScreenTestBase() {
         s.destroy()
     }
 
+    /** Every choice in the settings, also after the tablet was turned with the settings open. */
+    @Test fun `every option in the settings can be chosen`() {
+        configure()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible()
+        fun choices(v: android.view.View): List<android.view.View> = when {
+            v.visibility != android.view.View.VISIBLE -> emptyList()
+            v.hasOnClickListeners() && (v.parent as? android.view.ViewGroup)?.let { p -> (0 until p.childCount).any { p.getChildAt(it).isSelected } } == true -> listOf(v)
+            v is android.view.ViewGroup -> (0 until v.childCount).flatMap { choices(v.getChildAt(it)) }
+            else -> emptyList()
+        }
+        fun tapAll(): Int {
+            val states = HashSet<String>()
+            val count = choices(a.get().window.decorView).size
+            for (i in 0 until count) {
+                val choice = choices(a.get().window.decorView).getOrNull(i) ?: continue
+                choice.performClick()
+                pass(50)
+                assertTrue("choice $i is marked", choice.isSelected)
+                states += app.prefs.look.toString() + app.prefs.fit + app.prefs.transition + app.prefs.intervalSec + app.prefs.cacheMb
+            }
+            assertTrue("$count choices, ${states.size} states", states.size > 15)
+            return count
+        }
+        val before = tapAll()
+        org.robolectric.RuntimeEnvironment.setQualifiers("w800dp-h1280dp-port-hdpi")
+        a.configurationChange(app.resources.configuration)
+        pass(500)
+        assertEquals(before, tapAll())
+        a.destroy()
+    }
+
     @Test fun `picked photos are copied and stay without a link`() {
         configure(3)
         val resolver = org.robolectric.Shadows.shadowOf(app.contentResolver)
