@@ -1,5 +1,7 @@
 package io.github.yayaya142.photoframe
 
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -36,6 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowUsageStatsManager
 
 /** What came with version 2. */
 class FeatureTest : ScreenTestBase() {
@@ -189,20 +192,26 @@ class FeatureTest : ScreenTestBase() {
         assertNotEquals(null, shadowOf(app).nextStartedActivity)
     }
 
-    @Test fun `after the settings the kiosk hears that photos are back`() {
+    @Test fun `the kiosk is reminded only when it cannot see the photos`() {
         configure()
         installKiosk()
+        val list = shadowOf(app.getSystemService(UsageStatsManager::class.java))
+        fun event(type: Int) = list.addEvent(ShadowUsageStatsManager.EventBuilder.buildEvent().setPackage(app.packageName).setTimeStamp(System.currentTimeMillis() - 1000).setEventType(type).build())
+        event(UsageEvents.Event.ACTIVITY_RESUMED)
         val a = open()
         waitFor("a photo") { a.get().photos.isNotEmpty() }
-        pass(3_000)
+        repeat(20) { pass(500) }
         assertNull("not without a reason", shadowOf(a.get()).nextStartedActivity)
-        a.pause().stop()
-        Robolectric.buildActivity(SettingsActivity::class.java).setup().pause().stop().destroy()
-        a.restart().start().resume()
-        pass(3_000)
-        assertEquals(NudgeActivity::class.java.name, shadowOf(a.get()).nextStartedActivity?.component?.className)
-        val nudge = Robolectric.buildActivity(NudgeActivity::class.java).create()
-        assertTrue(nudge.get().isFinishing)
+        event(UsageEvents.Event.ACTIVITY_STOPPED)
+        assertFalse(Kiosk.seesPhotos(app))
+        var next: Intent? = null
+        waitFor("the reminder") { next = shadowOf(a.get()).nextStartedActivity; next != null }
+        assertEquals(NudgeActivity::class.java.name, next?.component?.className)
+        assertTrue(Robolectric.buildActivity(NudgeActivity::class.java).create().get().isFinishing)
+        event(UsageEvents.Event.ACTIVITY_RESUMED)
+        while (shadowOf(a.get()).nextStartedActivity != null) Unit
+        repeat(20) { pass(500) }
+        assertNull("not again", shadowOf(a.get()).nextStartedActivity)
         a.destroy()
     }
 

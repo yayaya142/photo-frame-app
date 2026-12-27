@@ -94,7 +94,6 @@ class SetupActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        app.leftSlideshow = true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         kit = Kit(this, app.ambience ?: Ambience.default)
         root = FrameLayout(this).apply { setBackgroundColor(kit.color(R.color.background)) }

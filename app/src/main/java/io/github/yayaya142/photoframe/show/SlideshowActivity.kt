@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -20,8 +21,10 @@ import io.github.yayaya142.photoframe.ui.Lang
 import io.github.yayaya142.photoframe.ui.SettingsActivity
 import io.github.yayaya142.photoframe.ui.SetupActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The front door: with a source it shows photos right away, without one it asks for it. */
 class SlideshowActivity : ComponentActivity() {
@@ -65,19 +68,32 @@ class SlideshowActivity : ComponentActivity() {
         setTurnScreenOn(!kiosk)
         if (app.prefs.source == null) return
         controller?.start()
-        if (kiosk && app.leftSlideshow) window.decorView.postDelayed(nudge, 1500)
-        app.leftSlideshow = false
+        if (kiosk) watchKiosk()
     }
 
-    private val nudge = Runnable {
-        // Not over the lock screen, which would show itself for a moment.
-        if (lifecycle.currentState == Lifecycle.State.RESUMED && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
-            startActivity(Intent(this, NudgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    private var watch: Job? = null
+    private var nudges = 0
+
+    /** Makes sure that the kiosk knows about the photos, mostly in the first moments after something else was open. */
+    private fun watchKiosk() {
+        if (watch?.isActive == true) return
+        watch = lifecycleScope.launch {
+            var looks = 0
+            while (true) {
+                delay(if (looks++ < 15) 2_000 else 60_000)
+                if (lifecycle.currentState != Lifecycle.State.RESUMED || withContext(Dispatchers.IO) { Kiosk.seesPhotos(applicationContext) }) continue
+                // Not over the lock screen, which would show itself for a moment. And if it does not help, not forever.
+                if (nudges >= MOST_NUDGES || lifecycle.currentState != Lifecycle.State.RESUMED || getSystemService(KeyguardManager::class.java).isKeyguardLocked) continue
+                nudges++
+                Log.i("PhotoFrame", "The kiosk does not see the photos, reminder $nudges")
+                startActivity(Intent(this@SlideshowActivity, NudgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            }
         }
     }
 
     override fun onStop() {
-        window.decorView.removeCallbacks(nudge)
+        watch?.cancel()
+        nudges = 0
         controller?.stop()
         super.onStop()
     }
@@ -105,4 +121,6 @@ class SlideshowActivity : ComponentActivity() {
         }
         return true
     }
+
+    private companion object { const val MOST_NUDGES = 6 }
 }

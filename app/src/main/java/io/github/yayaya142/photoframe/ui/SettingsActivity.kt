@@ -69,7 +69,6 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        app.leftSlideshow = true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (prefs.source == null) { // Opened from Android's screen saver settings before the first setup.
             startActivity(Intent(this, SetupActivity::class.java)); finish(); return

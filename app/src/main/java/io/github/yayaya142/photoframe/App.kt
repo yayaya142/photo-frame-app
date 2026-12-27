@@ -45,9 +45,6 @@ class App : Application() {
     /** Colors of the screens, from the photo that was shown last. */
     @Volatile var ambience: Ambience? = null
 
-    /** True once another screen of the app was opened, until the slideshow is back. */
-    var leftSlideshow = false
-
     val updater by lazy { Updater(this, prefs) }
 }
 
