@@ -48,7 +48,7 @@ def top():
     return m[0] if m else ""
 
 
-def on(screen, seconds=20): return wait(lambda: screen in top(), seconds)
+def on(screen, seconds=20): return wait(lambda: PKG in top() and screen in top(), seconds)
 
 
 def grab(name=None):
@@ -106,6 +106,7 @@ def open_settings():
         sh(f"input tap {w // 2} {h // 2}; sleep 1; input tap {int(w / 2 + 118 * DENSITY)} {int(74 * DENSITY)}")
         if on(SETTINGS, 6): return True
         if painted: grab("98-no-settings")
+        if PKG not in top(): launch(); on(SHOW)
         time.sleep(5)
     return False
 
