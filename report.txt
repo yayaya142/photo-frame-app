@@ -1,0 +1,10 @@
+API 30
+PASS shared storage 
+PASS without a source it opens the setup 
+PASS device albums 
+PASS permission dialog 
+PASS choosing the album 
+PASS goes straight to the slideshow 
+PASS an update is found 
+PASS the update is installed 2.0.0 to 2.1.0
+PASS the slideshow continues after the update 
