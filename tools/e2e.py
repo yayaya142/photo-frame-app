@@ -404,6 +404,7 @@ def beside_kiosk(apk):
     mode("Photos")
     ok("the kiosk opens the photos", on(SHOW, 40) and wait(has_photo, 20), top())
     ok("the kiosk sees that photos are shown", wait(photos, 30, 1), seen()); grab("50-kiosk-photos")
+    if not photos(): print("Then the list was:", ours(), "keyguard:", *re.findall(r"(?:mKeyguardShowing|isKeyguardShowing|KeyguardShowing|showing)=\w+", sh("dumpsys window; dumpsys activity activities"))[:6], "on top:", top(), sep="\n", flush=True)
     ok("settings beside the kiosk", open_settings()); time.sleep(1)
     sh("input keyevent 4"); back = on(SHOW, 10)
     ok("the kiosk sees the photos again after the settings", back and wait(photos, 30, 1), seen())
