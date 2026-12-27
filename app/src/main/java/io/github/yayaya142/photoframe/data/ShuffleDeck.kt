@@ -20,7 +20,12 @@ class ShuffleDeck(private val random: Random = Random.Default) {
         val ready = photos.filter { it.ready }
         if (ready.isEmpty()) return Pick.Nothing
         val fresh = ready.filter { !it.shown && it.id !in skip }
-        if (fresh.isNotEmpty()) return Pick.Show(fresh.random(random), false)
+        if (fresh.isNotEmpty()) {
+            // Someone who just added photos to the album is looking for them.
+            val added = fresh.filter { it.lastShown == JUST_ADDED }
+            val from = if (added.isNotEmpty() && random.nextBoolean()) added else fresh
+            return Pick.Show(from.random(random), false)
+        }
 
         // Everything on the device was shown. If more of the album is still waiting to be
         // downloaded the round is not over, so repeat the photos not seen for the longest time.
@@ -43,5 +48,9 @@ class ShuffleDeck(private val random: Random = Random.Default) {
     private fun leastRecent(photos: List<Photo>): List<Photo> =
         photos.sortedBy { it.lastShown }.take((photos.size + 1) / 2)
 
-    private companion object { const val DAY = 24 * 60 * 60 * 1000L }
+    companion object {
+        /** Value of [Photo.lastShown] for a photo that joined an album already on display. */
+        const val JUST_ADDED = -1L
+        private const val DAY = 24 * 60 * 60 * 1000L
+    }
 }

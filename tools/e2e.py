@@ -227,6 +227,17 @@ def main():
     shown = wait(has_photo, 20); dreams = sh("dumpsys dreams"); grab("11-screensaver")
     ok("screen saver", "FrameDream" in dreams and shown, "" if shown else " / ".join(l[-160:] for l in adb("logcat", "-d").splitlines() if "ream" in l and ("Dream" in l[:60] or "dream" in l[:60]))[-700:])
 
+    if API < 33: adb("root"); time.sleep(4); adb("wait-for-device")
+    sh("settings put secure screensaver_enabled 0"); sh("input keyevent 224")
+    sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow"); launch(); on(SHOW); wait(has_photo, 15); open_settings()
+    w, h = size()
+    for _ in range(12):
+        if tap_text("Start when the tablet turns on", seconds=0): break
+        sh(f"input swipe {w // 2} {h * 3 // 4} {w // 2} {h // 3} 500"); time.sleep(1)
+    time.sleep(1); grab("12-boot-setting"); sh("input keyevent 3"); time.sleep(12); sh(f"am kill {PKG}"); time.sleep(1)
+    sh(f"am broadcast -a android.intent.action.BOOT_COMPLETED -p {PKG}")
+    ok("starts after the tablet turns on", on(SHOW, 25) and wait(has_photo, 20), top())
+
     log = adb("logcat", "-d", timeout=60)
     ours = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
     if ours: open(f"{OUT}/crash.txt", "w").write("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "ANR" in l)[-20000:])

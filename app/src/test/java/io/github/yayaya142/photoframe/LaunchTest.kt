@@ -119,6 +119,18 @@ class LaunchTest : ScreenTestBase() {
         s.destroy()
     }
 
+    @Test fun `the chosen language wins over the system`() {
+        configure()
+        app.prefs.language = "iw"
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        assertTrue("הגדרות" in texts(s.get()))
+        assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, s.get().resources.configuration.layoutDirection)
+        app.prefs.language = "en"
+        val e = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        assertTrue("Settings" in texts(e.get()))
+        s.destroy(); e.destroy()
+    }
+
     @Test fun `a corrupt photo is skipped and fetched again`() {
         configure(3)
         app.repo.dir.listFiles()!!.take(2).forEach { it.writeText("damaged") }

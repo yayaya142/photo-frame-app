@@ -7,6 +7,7 @@ import android.os.StatFs
 import io.github.yayaya142.photoframe.data.Photo
 import io.github.yayaya142.photoframe.data.PhotoRepository
 import io.github.yayaya142.photoframe.data.Prefs
+import io.github.yayaya142.photoframe.data.ShuffleDeck
 import io.github.yayaya142.photoframe.data.Source
 import io.github.yayaya142.photoframe.data.SourceType
 import io.github.yayaya142.photoframe.google.AlbumClient
@@ -142,7 +143,8 @@ class SyncEngine(
         if (found.isEmpty()) return if (LocalAlbums.hasAccess(context, source)) SyncError.EMPTY else SyncError.PERMISSION
         val existing = repo.all().associateBy { it.id }
         val ids = found.mapTo(HashSet()) { it.id }
-        repo.apply(source, found.filter { existing[it.id] != it }, existing.keys - ids)
+        repo.apply(source, found.filter { existing[it.id] != it }
+            .map { if (it.id in existing) it else it.copy(lastShown = ShuffleDeck.JUST_ADDED) }, existing.keys - ids)
         return null
     }
 

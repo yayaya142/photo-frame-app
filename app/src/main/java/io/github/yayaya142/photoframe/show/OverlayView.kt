@@ -92,7 +92,7 @@ class OverlayView(context: Context) : FrameLayout(context) {
         box.layoutParams = LayoutParams(-2, -2, vertical or side).apply { setMargins(margin, margin, margin, margin) }
     }
 
-    /** Called every few seconds and with every photo. */
+    /** Called every minute at least, and with every photo. */
     fun refresh() {
         if (!::prefs.isInitialized) return
         val now = ZonedDateTime.now()

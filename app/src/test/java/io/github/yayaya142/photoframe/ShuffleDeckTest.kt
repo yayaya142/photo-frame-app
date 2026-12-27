@@ -50,6 +50,14 @@ class ShuffleDeckTest {
         assertTrue("new" in List(5) { draw(deck) })
     }
 
+    @Test fun `photos that were just added come up early`() {
+        repeat(400) { add("$it") }
+        add("new")
+        photos["new"] = photos.getValue("new").copy(lastShown = ShuffleDeck.JUST_ADDED)
+        val deck = ShuffleDeck(Random(3))
+        assertTrue("new" in List(12) { draw(deck) })
+    }
+
     @Test fun `waiting downloads do not end the round`() {
         repeat(4) { add("$it") }
         add("waiting", file = null)

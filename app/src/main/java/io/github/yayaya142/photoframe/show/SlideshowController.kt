@@ -333,7 +333,8 @@ class SlideshowController(
         while (true) {
             overlay.refresh()
             updateNight()
-            delay(1000 - System.currentTimeMillis() % 1000)
+            // Exactly on the minute for the clock; in between only for the end of a night-time peek.
+            delay(minOf(10_000, MINUTE - System.currentTimeMillis() % MINUTE))
         }
     }
 

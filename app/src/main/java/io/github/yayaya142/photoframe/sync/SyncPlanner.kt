@@ -1,6 +1,7 @@
 package io.github.yayaya142.photoframe.sync
 
 import io.github.yayaya142.photoframe.data.Photo
+import io.github.yayaya142.photoframe.data.ShuffleDeck
 import io.github.yayaya142.photoframe.google.AlbumParser
 import io.github.yayaya142.photoframe.google.AlbumSnapshot
 import io.github.yayaya142.photoframe.google.RemotePhoto
@@ -28,6 +29,7 @@ object SyncPlanner {
 
         val byId = existing.associateBy { it.id }
         val upserts = album.photos.mapNotNull { merge(byId[it.id], it) }
+            .map { if (existing.isNotEmpty() && it.id !in byId) it.copy(lastShown = ShuffleDeck.JUST_ADDED) else it }
         if (!album.complete) {
             return SyncPlan(upserts, emptyList(), if (album.scraped) SyncError.FORMAT else SyncError.PARTIAL)
         }
