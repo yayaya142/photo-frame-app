@@ -148,7 +148,7 @@ object LocalAlbums {
     }
 
     /** Cameras write local time without a zone; the tablet's own zone is the best guess. */
-    private fun takenAt(exif: ExifInterface): Long = try {
+    internal fun takenAt(exif: ExifInterface): Long = try {
         val text = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
         LocalDateTime.parse(text, exifDate).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     } catch (_: Exception) {

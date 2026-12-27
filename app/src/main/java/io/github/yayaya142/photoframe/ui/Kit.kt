@@ -190,7 +190,7 @@ class Kit(val context: Context, val ambience: Ambience = Ambience.default) {
     fun uprightFrame(max: Int): Int = context.resources.displayMetrics.let { min(dp(max), (it.heightPixels * .36f * it.widthPixels / it.heightPixels).toInt()) }
 
     /** A picture frame around a small screen. */
-    fun framed(screen: View): View = FrameLayout(context).apply {
+    fun framed(screen: View): View = PictureFrame(context).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3A3734.toInt(), 0xFF151312.toInt(), 0xFF070606.toInt())).apply {
             cornerRadius = dp(12).toFloat(); setStroke(max(1, dp(1)), 0x4DFFFFFF)
         }
@@ -223,7 +223,21 @@ class Kit(val context: Context, val ambience: Ambience = Ambience.default) {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             if (pane != null) {
                 if (wide) {
-                    val fixed = ScrollView(context).apply {
+                    val fixed = object : ScrollView(context) {
+                        /** On a low screen the picture gets smaller, so that the buttons below it stay in sight. */
+                        override fun onMeasure(w: Int, h: Int) {
+                            val frame = pane.find()
+                            frame?.limit(Int.MAX_VALUE)
+                            super.onMeasure(w, h)
+                            val over = getChildAt(0).measuredHeight - (measuredHeight - paddingTop - paddingBottom)
+                            if (frame == null || over <= 0) return
+                            frame.limit(max(frame.measuredHeight - over, frame.measuredHeight * 3 / 5))
+                            super.onMeasure(w, h)
+                        }
+
+                        private fun View.find(): PictureFrame? = this as? PictureFrame
+                            ?: (this as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { g.getChildAt(it).find() } }
+                    }.apply {
                         isFillViewport = true; isVerticalScrollBarEnabled = false
                         addView(FrameLayout(context).apply {
                             clipChildren = false; clipToPadding = false
@@ -463,5 +477,23 @@ class CoverImage(context: Context) : ImageView(context) {
     override fun onMeasure(w: Int, h: Int) {
         val side = MeasureSpec.getSize(w)
         setMeasuredDimension(side, side * 3 / 4)
+    }
+}
+
+/** A frame that keeps the shape of its picture when it has to be lower. */
+class PictureFrame(context: Context) : FrameLayout(context) {
+    private var highest = Int.MAX_VALUE
+
+    fun limit(height: Int) {
+        if (height == highest) return
+        highest = height
+        var v: View? = this
+        while (v != null) { v.forceLayout(); v = v.parent as? View }
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        super.onMeasure(w, h)
+        if (measuredHeight <= highest) return
+        super.onMeasure(MeasureSpec.makeMeasureSpec((measuredWidth.toLong() * highest / measuredHeight).toInt(), MeasureSpec.EXACTLY), h)
     }
 }

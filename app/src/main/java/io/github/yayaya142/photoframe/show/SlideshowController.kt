@@ -263,7 +263,10 @@ class SlideshowController(
             } catch (e: Exception) {
                 // Never the address: it would put a private photo into the log.
                 Log.w(TAG, "Skipping a photo that cannot be read: ${e.javaClass.simpleName}")
-                if (!photo.isLocal) repo.dropFile(photo.id)
+                when {
+                    prefs.sourceType == SourceType.PICKED -> repo.remove(listOf(photo.id)) // It cannot be fetched again.
+                    !photo.isLocal -> repo.dropFile(photo.id)
+                }
                 null
             } catch (e: OutOfMemoryError) {
                 Log.w(TAG, "Skipping a photo: out of memory")

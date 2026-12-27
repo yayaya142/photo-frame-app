@@ -2,7 +2,7 @@
 
 Turns an Android tablet (11 or newer) into a digital photo frame. Choose an album once, and from then on opening the app starts a shuffled slideshow right away, even without internet.
 
-No account, no ads, no tracking, no server.
+No ads, no tracking, no server.
 
 ## Install
 1. In the tablet's browser, open the [latest release](https://github.com/yayaya142/photo-frame-app/releases/latest) and download the APK.
@@ -11,7 +11,14 @@ No account, no ads, no tracking, no server.
 To update later, tap **Check for updates** at the bottom of the settings. Your settings and saved photos stay.
 
 ## First setup
-**Google Photos album** (no sign-in):
+**My Google Photos** (private, no link):
+1. Sign in to the Google Photos app on the tablet, with backup turned on.
+2. In Photo Frame choose "My Google Photos", tap "Choose photos", open Albums and select photos. The cloud needs Android 12 or newer.
+3. On any version you can also select photos inside Google Photos, tap Share, and choose "Show in Photo Frame".
+
+The app keeps its own copies, only on the tablet. New photos do not arrive by themselves: use Settings → "Add photos". Google does not let independent apps read a person's existing albums, so there is no "Sign in with Google" here.
+
+**Shared album link** (updates by itself):
 1. In Google Photos, open the album, tap Share and choose "Create link".
 2. Paste the link in the app, or share it straight to the app.
 

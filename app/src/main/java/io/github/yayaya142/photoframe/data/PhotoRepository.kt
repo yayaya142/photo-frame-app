@@ -111,6 +111,9 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
         return true
     }
 
+    @Synchronized
+    fun remove(ids: Collection<String>) { apply(prefs.source ?: return, emptyList(), ids) }
+
     /** Makes [source] the current one and stores its first photos in a single step. */
     @Synchronized
     fun switchTo(source: Source, initial: List<Photo>) {

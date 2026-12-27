@@ -35,6 +35,9 @@ class ScreenshotTest : ScreenTestBase() {
     @Test fun setup() = each { v ->
         val a = Robolectric.buildActivity(SetupActivity::class.java).setup().visible()
         repeat(60) { pass(50); Thread.sleep(5) }; save("setup-home-$v", a.get())
+        tapText(a.get(), R.string.picked_title)
+        pass(500); save("setup-pick-$v", a.get())
+        a.get().onBackPressedDispatcher.onBackPressed()
         tapText(a.get(), R.string.google_title)
         pass(500); save("setup-link-$v", a.get())
         tapText(a.get(), R.string.start_slideshow)

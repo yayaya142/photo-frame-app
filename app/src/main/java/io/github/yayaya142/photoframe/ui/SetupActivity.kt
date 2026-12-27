@@ -1,12 +1,14 @@
 package io.github.yayaya142.photoframe.ui
 
 import android.content.ClipboardManager
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.Settings
@@ -22,10 +24,13 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -53,7 +58,7 @@ import kotlinx.coroutines.withContext
 
 /** Choosing where the photos come from: on the first run, from the settings, or by sharing a link. */
 class SetupActivity : ComponentActivity() {
-    private enum class Step { HOME, LINK, DEVICE }
+    private enum class Step { HOME, PICK, LINK, DEVICE }
 
     private lateinit var kit: Kit
     private lateinit var root: FrameLayout
@@ -69,6 +74,13 @@ class SetupActivity : ComponentActivity() {
     }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) useFolder(uri)
+    }
+
+    private val pickPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { usePicked(it) }
+    private val pickInApp = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data ?: return@registerForActivityResult
+        val clip = data.clipData
+        usePicked(if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data))
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Lang.wrap(base))
@@ -87,7 +99,12 @@ class SetupActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { delay(5_000); playHero() } }
         }
-        if (savedInstanceState == null && intent.action == Intent.ACTION_SEND) useShared(intent) else show(step)
+        when {
+            savedInstanceState != null -> show(step)
+            intent.isShare() -> useShared(intent)
+            intent.getBooleanExtra(ADD, false) -> { show(Step.PICK); openPicker() }
+            else -> show(step)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -101,8 +118,10 @@ class SetupActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_SEND) useShared(intent)
+        if (intent.isShare()) useShared(intent)
     }
+
+    private fun Intent.isShare() = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -128,7 +147,7 @@ class SetupActivity : ComponentActivity() {
 
     private fun show(next: Step) {
         step = next
-        when (next) { Step.HOME -> showHome(); Step.LINK -> showLink(); Step.DEVICE -> showDevice() }
+        when (next) { Step.HOME -> showHome(); Step.PICK -> showPick(); Step.LINK -> showLink(); Step.DEVICE -> showDevice() }
     }
 
     // ---- The picture at the side ----
@@ -183,7 +202,8 @@ class SetupActivity : ComponentActivity() {
                 addView(kit.heading(getString(R.string.welcome_title), 44f))
                 addView(kit.text(getString(R.string.welcome_text), 17f, R.color.muted).apply { setPadding(0, kit.dp(14), 0, kit.dp(30)) })
             } else addView(header(getString(R.string.change_title)))
-            addView(option(R.drawable.ic_cloud, R.string.google_title, R.string.google_text) { show(Step.LINK) })
+            addView(option(R.drawable.ic_cloud, R.string.picked_title, R.string.picked_text) { show(Step.PICK) })
+            addView(option(R.drawable.ic_link, R.string.google_title, R.string.google_text) { show(Step.LINK) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(14) })
             addView(option(R.drawable.ic_device, R.string.device_title, R.string.device_text) { show(Step.DEVICE) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(14) })
         }
         setPage(content, centered = kit.wide)
@@ -204,6 +224,73 @@ class SetupActivity : ComponentActivity() {
         setPadding(kit.dp(20), kit.dp(22), kit.dp(20), kit.dp(22))
         isFocusable = true
         setOnClickListener { onClick() }
+    }
+
+    // ---- Photos picked by hand ----
+
+    /** Google lets no app read existing albums; a picker of Android or of Google Photos may. */
+    private fun showPick() {
+        val inApp = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).setPackage("com.google.android.apps.photos")
+        setPage(kit.column(
+            header(getString(R.string.picked_title)),
+            kit.column(stepLine(1, R.string.picked_step1), stepLine(2, if (Build.VERSION.SDK_INT < 31) R.string.picked_step2_old else R.string.picked_step2), stepLine(3, R.string.picked_step3)),
+            kit.button(getString(R.string.picked_choose)) { openPicker() }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(20) } },
+        ) {
+            if (inApp.resolveActivity(packageManager) != null) addView(
+                kit.button(getString(R.string.picked_app), primary = false) { launchOrSay { pickInApp.launch(inApp) } },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) },
+            )
+            val before = if (app.prefs.sourceType == SourceType.PICKED) app.repo.stats().let { it.total + it.hidden } else 0
+            if (before > 0) addView(
+                kit.button(resources.getQuantityString(R.plurals.picked_clear, before, before), primary = false) { askToClear() },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) },
+            )
+            addView(kit.detail(getString(R.string.picked_privacy)).apply { setPadding(kit.dp(4), kit.dp(16), kit.dp(4), 0) })
+        }, centered = kit.wide)
+    }
+
+    private fun askToClear() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.picked_clear_ask)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.picked_clear_yes) { _, _ -> lifecycleScope.launch { app.sync.clearPicked(); samples = null; hero = null; show(Step.PICK) } }
+            .show()
+    }
+
+    private fun openPicker() = launchOrSay {
+        pickPhotos.launch(PickVisualMediaRequest.Builder()
+            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            .setDefaultTab(ActivityResultContracts.PickVisualMedia.DefaultTab.AlbumsTab)
+            .build())
+    }
+
+    private fun launchOrSay(launch: () -> Unit) = try { launch() } catch (_: android.content.ActivityNotFoundException) { toast(getString(R.string.not_available)) }
+
+    private fun usePicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        step = Step.PICK
+        // The copying goes on in the background when this screen is left.
+        val copying = app.sync.addPicked(uris.distinct())
+        val progress = showProgress(getString(R.string.syncing_download, 0, uris.size))
+        work?.cancel()
+        work = lifecycleScope.launch {
+            val counter = launch {
+                app.sync.state.collect { if (it is SyncState.Downloading) progress.text = getString(R.string.syncing_download, it.done, it.total) }
+            }
+            try {
+                val saved = copying.await()
+                if (saved < uris.distinct().size) toast(getString(R.string.picked_some, saved, uris.distinct().size))
+                openSlideshow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(Step.PICK)
+                toast(if (app.sync.describe(e) == SyncError.STORAGE) getString(R.string.err_storage) else getString(R.string.picked_failed))
+            } finally {
+                counter.cancel()
+            }
+        }
     }
 
     // ---- Google Photos ----
@@ -273,6 +360,10 @@ class SetupActivity : ComponentActivity() {
     }
 
     private fun useShared(intent: Intent) {
+        val photos = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        // Only what another app hands over; an address of a file could point into this app itself.
+        photos.filter { it.scheme == "content" }.let { if (it.isNotEmpty()) { usePicked(it); return } }
         val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         link = AlbumLink.extract(text) ?: text
         step = Step.LINK
@@ -339,7 +430,7 @@ class SetupActivity : ComponentActivity() {
         val cell = kit.column(
             image,
             kit.heading(name, 20f).apply { isAccessibilityHeading = false; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(kit.dp(2), kit.dp(12), kit.dp(2), kit.dp(2)) },
-            kit.detail(getString(R.string.photos_count, album.count)).apply { setPadding(kit.dp(2), 0, 0, kit.dp(6)) },
+            kit.detail(resources.getQuantityString(R.plurals.photos_count, album.count, album.count)).apply { setPadding(kit.dp(2), 0, 0, kit.dp(6)) },
         ).apply {
             isFocusable = true
             setOnClickListener { connect(Source(SourceType.DEVICE_ALBUM, album.id, if (album.id == LocalAlbums.ALL) "" else album.name)) }
@@ -355,12 +446,22 @@ class SetupActivity : ComponentActivity() {
 
     // ---- Connecting ----
 
-    private fun connect(source: Source) {
-        val progress = kit.heading(getString(R.string.reading_album), 26f).apply { setPadding(0, kit.dp(22), 0, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    private fun showProgress(text: String): TextView {
+        val progress = kit.heading(text, 26f).apply { setPadding(0, kit.dp(22), 0, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         setPage(kit.column(
             ProgressBar(this).apply { indeterminateTintList = ColorStateList.valueOf(kit.color(R.color.accent)); layoutParams = LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)) },
             progress,
         ), centered = true)
+        return progress
+    }
+
+    private fun openSlideshow() {
+        startActivity(Intent(this, SlideshowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        finish()
+    }
+
+    private fun connect(source: Source) {
+        val progress = showProgress(getString(R.string.reading_album))
         work?.cancel()
         work = lifecycleScope.launch {
             val counter = launch {
@@ -368,8 +469,7 @@ class SetupActivity : ComponentActivity() {
             }
             try {
                 app.sync.connect(source)
-                startActivity(Intent(this@SetupActivity, SlideshowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                finish()
+                openSlideshow()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -393,4 +493,9 @@ class SetupActivity : ComponentActivity() {
     )
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    companion object {
+        /** Asks right away for more photos. */
+        const val ADD = "add"
+    }
 }

@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
-enum class SourceType { NONE, GOOGLE, DEVICE_ALBUM, FOLDER }
+enum class SourceType { NONE, GOOGLE, DEVICE_ALBUM, FOLDER, PICKED }
 enum class FitMode { PAIR, BLUR, FILL }
 enum class Transition { FADE, SLIDE, ZOOM, BLACK, RANDOM, NONE }
 enum class NightMode { OFF, DIM, CLOCK, BLACK }

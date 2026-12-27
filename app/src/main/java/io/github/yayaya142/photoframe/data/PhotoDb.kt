@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 /** A photo of the current source. Immutable: changes go through [PhotoRepository]. */
 data class Photo(
     val id: String,
-    /** https address (Google) or content address (device). */
+    /** https address (Google), content address (device), or picked: for a copy of a picked photo. */
     val url: String,
     val width: Int,
     val height: Int,
@@ -23,7 +23,8 @@ data class Photo(
     val hidden: Boolean = false,
     val place: String? = null,
 ) {
-    val isLocal get() = !url.startsWith("https:")
+    /** Read in place from the device, without a copy of our own. */
+    val isLocal get() = url.startsWith("content:")
     val ready get() = !hidden && (isLocal || file != null)
 }
 

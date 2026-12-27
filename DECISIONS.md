@@ -18,6 +18,8 @@
 - **Settings show, not tell:** options are small screens drawn by the slideshow's own views, with the user's photos. A preview therefore cannot differ from the real thing. Previews that are scrolled away do not animate.
 - **Colors come from a photo:** background and accent are taken from the photo the settings were opened over. The accent is lightened until it is readable.
 - **Place:** only for photos on the tablet (EXIF). It was not found in the page of a shared album.
+- **No Google sign-in:** since March 31, 2025 the Google Photos Library API gives an app only what that app uploaded ([Google](https://developers.google.com/photos/support/updates)). The interface that photo frame makers use is limited to approved partners. A private album is therefore chosen by hand, through Android's photo picker or Share.
+- **Picked photos are copied** in screen size, because access to a picked photo does not last. They are never removed to save space, since they cannot be fetched again. The same photo picked twice is kept once.
 - **Videos:** not shown, but counted, to know that the whole album was read.
 - **Hiding a photo** was added because otherwise the only way to get rid of one is to delete it from the album.
 - **Night:** dim photos, a faint clock or a black screen. The app does not switch the screen off; Tasker can.

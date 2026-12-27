@@ -170,14 +170,27 @@ class SettingsActivity : ComponentActivity() {
         val counts = kit.detail()
         val status = kit.detail()
         val meter = Meter(kit)
-        val syncButton = kit.button(getString(R.string.sync_now), primary = false) { app.sync.request(byUser = true); refresh() }
+        val picked = source.type == SourceType.PICKED
+        val syncButton = kit.button(getString(if (picked) R.string.picked_add else R.string.sync_now), primary = false) {
+            if (picked) startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.ADD, true))
+            else { app.sync.request(byUser = true); refresh() }
+        }
         live += {
             val now = prefs.source ?: source
             title.update(now.title.ifEmpty {
-                getString(if (now.type == SourceType.GOOGLE) R.string.google_title else if (now.type == SourceType.FOLDER) R.string.folder else R.string.all_photos)
+                getString(when (now.type) {
+                    SourceType.GOOGLE -> R.string.google_title
+                    SourceType.FOLDER -> R.string.folder
+                    SourceType.PICKED -> R.string.picked_source
+                    else -> R.string.all_photos
+                })
             })
             val s = app.repo.stats()
-            counts.update(if (now.type == SourceType.GOOGLE) getString(R.string.photos_saved, s.ready, s.total, size(s.bytes)) else getString(R.string.photos_count, s.total))
+            counts.update(when (now.type) {
+                SourceType.GOOGLE -> getString(R.string.photos_saved, s.ready, s.total, size(s.bytes))
+                SourceType.PICKED -> resources.getQuantityString(R.plurals.photos_size, s.total, s.total, size(s.bytes))
+                else -> resources.getQuantityString(R.plurals.photos_count, s.total, s.total)
+            })
             meter.value = if (s.total == 0) 0f else s.ready.toFloat() / s.total
             // Only of interest while photos are missing.
             meter.visibility = if (now.type == SourceType.GOOGLE && s.ready < s.total) View.VISIBLE else View.GONE
@@ -189,7 +202,7 @@ class SettingsActivity : ComponentActivity() {
             status.update(when (state) {
                 is SyncState.Listing -> getString(R.string.syncing_list, state.found)
                 is SyncState.Downloading -> getString(R.string.syncing_download, state.done, state.total)
-                SyncState.Idle -> listOfNotNull(message(this, error).takeIf { error.isNotEmpty() }, lastSync()).joinToString("\n")
+                SyncState.Idle -> listOfNotNull(message(this, error).takeIf { error.isNotEmpty() }, if (picked) getString(R.string.picked_stored) else lastSync()).joinToString("\n")
             })
         }
         return kit.column(

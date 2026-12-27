@@ -8,6 +8,7 @@ import io.github.yayaya142.photoframe.show.SlideshowActivity
 import io.github.yayaya142.photoframe.system.StartReceiver
 import io.github.yayaya142.photoframe.ui.SettingsActivity
 import io.github.yayaya142.photoframe.ui.SetupActivity
+import io.github.yayaya142.photoframe.data.SourceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -118,6 +119,43 @@ class LaunchTest : ScreenTestBase() {
         tapText(s.get(), R.string.play_now)
         assertEquals(SlideshowActivity::class.java.name, shadowOf(s.get()).nextStartedActivity.component!!.className)
         s.destroy()
+    }
+
+    @Test fun `picked photos are copied and stay without a link`() {
+        configure(3)
+        val resolver = org.robolectric.Shadows.shadowOf(app.contentResolver)
+        fun uri(i: Int, address: Int = i) = android.net.Uri.parse("content://picker/$address").also { u -> resolver.registerInputStreamSupplier(u) { photo(i).inputStream() } }
+        fun add(vararg uris: android.net.Uri): Int {
+            val job = app.sync.addPicked(uris.toList())
+            waitFor("copying") { job.isCompleted }
+            return kotlinx.coroutines.runBlocking { job.await() }
+        }
+        assertEquals(3, add(uri(1), uri(2), uri(3)))
+        assertEquals(SourceType.PICKED, app.prefs.sourceType)
+        assertEquals(3, app.repo.stats().ready)
+        // A second round adds, the same photo under another address does not count twice, and a
+        // photo that cannot be opened does not stop the others.
+        val broken = android.net.Uri.parse("content://picker/99").also { u -> resolver.registerInputStreamSupplier(u) { "nothing".byteInputStream() } }
+        assertEquals(2, add(broken, uri(2, 50), uri(4)))
+        assertEquals(4, app.repo.stats().ready)
+        assertEquals(null, kotlinx.coroutines.runBlocking { app.sync.sync(byUser = true) })
+        assertEquals(4, app.repo.stats().ready)
+        assertEquals(4, app.repo.dir.list()!!.size)
+        // Starting over leaves nothing behind.
+        kotlinx.coroutines.runBlocking { app.sync.clearPicked() }
+        assertEquals(null, app.prefs.source)
+        assertEquals(0, app.repo.dir.list()!!.size)
+    }
+
+    @Test fun `a failed pick keeps the album that works`() {
+        configure(3)
+        val broken = android.net.Uri.parse("content://picker/98")
+        org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(broken) { "nothing".byteInputStream() }
+        val job = app.sync.addPicked(listOf(broken))
+        waitFor("copying") { job.isCompleted }
+        assertTrue(job.isCancelled)
+        assertEquals(SourceType.GOOGLE, app.prefs.sourceType)
+        assertEquals(3, app.repo.stats().ready)
     }
 
     @Test fun `a tablet in a right-to-left language still gets English`() {

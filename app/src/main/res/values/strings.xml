@@ -1,11 +1,35 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Photo Frame Slideshow</string>
     <string name="share_target">Show in Photo Frame</string>
     <string name="welcome_title">Your photos, on display</string>
     <string name="welcome_text">Choose where the photos come from. You only do this once: from then on, opening the app starts the slideshow.</string>
     <string name="change_title">Change photo source</string>
-    <string name="google_title">Google Photos album</string>
-    <string name="google_text">New photos you add to the album appear here by themselves. No sign-in.</string>
+    <string name="picked_title">My Google Photos</string>
+    <string name="picked_text">Private. Choose from your own albums, with the Google account on this tablet. New photos are added by you.</string>
+    <string name="picked_step1">Sign in to the Google Photos app on this tablet, with backup turned on.</string>
+    <string name="picked_step2">Tap “Choose photos”, open Albums, and select the photos you want. Come back any time to add more.</string>
+    <string name="picked_step2_old">On Android 11, “Choose photos” shows only what is stored on the tablet. For photos in the cloud, use step 3.</string>
+    <plurals name="picked_clear" tools:ignore="ImpliedQuantity">
+        <item quantity="one">Remove the photo chosen before</item>
+        <item quantity="other">Remove the %1$d photos chosen before</item>
+    </plurals>
+    <string name="picked_clear_ask">Remove all of them from the frame? Your Google Photos stay as they are.</string>
+    <string name="picked_clear_yes">Remove</string>
+    <string name="picked_step3">You can also select photos inside Google Photos, tap Share, and choose “Show in Photo Frame”.</string>
+    <string name="picked_choose">Choose photos</string>
+    <string name="picked_app">Choose inside Google Photos</string>
+    <string name="picked_privacy">No link is created. Copies are kept only inside this app, on this tablet.</string>
+    <string name="picked_source">My photos</string>
+    <string name="picked_add">Add photos</string>
+    <string name="picked_stored">Kept only on this tablet</string>
+    <string name="picked_failed">These photos could not be read. If they are in the cloud, check the internet connection.</string>
+    <string name="picked_some">%1$d of %2$d photos were added. The others could not be read.</string>
+    <plurals name="photos_size" tools:ignore="ImpliedQuantity">
+        <item quantity="one">%1$d photo · %2$s</item>
+        <item quantity="other">%1$d photos · %2$s</item>
+    </plurals>
+    <string name="google_title">Shared album link</string>
+    <string name="google_text">Updates by itself when photos are added to the album. Only people who have the link can see it.</string>
     <string name="device_title">Album on this tablet</string>
     <string name="device_text">Photos that are already stored here, including new ones as they are added.</string>
     <string name="link_title">Album link</string>
@@ -55,7 +79,10 @@
     <string name="change_source">Change</string>
     <string name="play_now">Back to slideshow</string>
     <string name="photos_saved">%1$d of %2$d photos saved on this tablet · %3$s</string>
-    <string name="photos_count">%1$d photos</string>
+    <plurals name="photos_count" tools:ignore="ImpliedQuantity">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
     <string name="sync_now">Sync now</string>
     <string name="syncing_list">Reading the album… %1$d</string>
     <string name="syncing_download">Saving photos: %1$d of %2$d</string>

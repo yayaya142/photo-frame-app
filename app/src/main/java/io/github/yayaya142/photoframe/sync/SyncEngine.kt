@@ -3,6 +3,7 @@ package io.github.yayaya142.photoframe.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.StatFs
 import io.github.yayaya142.photoframe.data.Photo
 import io.github.yayaya142.photoframe.data.PhotoRepository
@@ -16,6 +17,7 @@ import io.github.yayaya142.photoframe.google.AlbumLink
 import io.github.yayaya142.photoframe.google.AlbumUnavailableException
 import io.github.yayaya142.photoframe.google.NotAlbumLinkException
 import io.github.yayaya142.photoframe.local.LocalAlbums
+import io.github.yayaya142.photoframe.local.PickedPhotos
 import io.github.yayaya142.photoframe.show.Images
 import java.io.IOException
 import java.io.InputStream
@@ -24,11 +26,14 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
@@ -86,6 +91,7 @@ class SyncEngine(
     /** Returns null when everything went well. */
     suspend fun sync(byUser: Boolean = false): SyncError? = mutex.withLock {
         val source = prefs.source ?: return null
+        if (source.type == SourceType.PICKED) return finishPicked()
         prefs.lastSyncTry = now()
         var listError: SyncError? = null
         val failure = runCatchingSync {
@@ -185,7 +191,88 @@ class SyncEngine(
             }
         }
 
-    fun describe(e: Exception): SyncError = if (e is EmptyAlbumException) SyncError.EMPTY else errorOf(e)
+    /** This source changes only by hand; all there is to do is to finish copying that was cut off. */
+    private suspend fun finishPicked(): SyncError? {
+        prefs.lastSyncTry = now()
+        val waiting = PickedPhotos.waiting(context).ifEmpty { return null }
+        return try {
+            withContext(Dispatchers.IO) { copyPicked(waiting) }
+            null
+        } catch (e: IOException) {
+            describe(e)
+        } catch (e: SecurityException) {
+            describe(e)
+        }
+    }
+
+    /** Forgets all picked photos, to start over. */
+    suspend fun clearPicked() {
+        synchronized(this) { job?.cancel() }
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                PickedPhotos.waiting(context).forEach { PickedPhotos.letGo(context, it) }
+                if (prefs.sourceType != SourceType.PICKED) return@withContext
+                repo.remove(repo.all().map { it.id })
+                prefs.source = null
+            }
+        }
+    }
+
+    /**
+     * Copies photos the user picked, and makes them the source if they are not yet. The first one
+     * that was copied replaces the old source, so a failure costs nothing.
+     * @return how many were copied or were already there
+     */
+    fun addPicked(uris: List<Uri>): Deferred<Int> {
+        PickedPhotos.hold(context, uris)
+        return synchronized(this) {
+            job?.takeIf { prefs.sourceType != SourceType.PICKED }?.cancel()
+            scope.async(Dispatchers.IO) { mutex.withLock { copyPicked(uris) } }.also { job = it }
+        }
+    }
+
+    private suspend fun copyPicked(uris: List<Uri>): Int {
+        val edge = Images.cacheEdge(context)
+        var saved = 0
+        var failure: Exception? = null
+        try {
+            uris.forEachIndexed { i, uri ->
+                currentCoroutineContext().ensureActive()
+                _state.value = SyncState.Downloading(i, uris.size)
+                if (freeBytes() < KEEP_FREE_BYTES) throw NoSpaceException()
+                try {
+                    val copy = PickedPhotos.copy(context, uri, edge)
+                    try {
+                        val source = PickedPhotos.source
+                        if (prefs.source?.key != source.key) repo.switchTo(source, listOf(copy.photo))
+                        else if (repo.get(copy.photo.id) == null) repo.apply(source, listOf(copy.photo.copy(lastShown = ShuffleDeck.JUST_ADDED)), emptyList())
+                        if (repo.get(copy.photo.id)?.file == null) copy.file.inputStream().use { repo.store(copy.photo, it, copy.file.length(), Images::isImage) }
+                        repo.setHidden(listOf(copy.photo.id), false) // Picked again: it is wanted again.
+                        saved++
+                    } finally {
+                        copy.file.delete()
+                    }
+                } catch (e: IOException) {
+                    failure = e // One photo that cannot be read must not cost the others.
+                } catch (e: SecurityException) {
+                    failure = e
+                }
+                PickedPhotos.letGo(context, uri)
+            }
+        } catch (e: NoSpaceException) {
+            if (saved == 0) throw e
+            prefs.lastSyncError = SyncError.STORAGE.name
+            return saved
+        } finally {
+            _state.value = SyncState.Idle
+        }
+        if (saved == 0) throw failure ?: EmptyAlbumException()
+        prefs.lastSyncError = ""
+        prefs.lastSyncOk = now()
+        return saved
+    }
+
+    fun describe(e: Exception): SyncError = when (e) { is EmptyAlbumException -> SyncError.EMPTY; is NoSpaceException -> SyncError.STORAGE; else -> errorOf(e) }
 
     /** Room for photos: the user's limit, or less when the device itself is nearly full. */
     private fun limitBytes(): Long {
@@ -257,6 +344,8 @@ class SyncEngine(
         private const val GIVE_UP_AFTER = 6
     }
 }
+
+class NoSpaceException : IOException("Not enough free space")
 
 class EmptyAlbumException : IOException("Album has no photos")
 

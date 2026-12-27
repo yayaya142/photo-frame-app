@@ -227,6 +227,7 @@ def main():
         sh(f"pm grant {PKG} android.permission.READ_MEDIA_IMAGES"); time.sleep(1); launch(); on(SHOW)
 
     google()
+    picked()
     use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
@@ -281,6 +282,34 @@ def use_family():
     painted = True
 
 
+def picked():
+    """Photos chosen by hand: handed over by another app, and with Android's own photo picker."""
+    ids = re.findall(r"_id=(\d+)", sh("content query --uri content://media/external/images/media --projection _id"))
+    sh(f"am start -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM content://media/external/images/media/{ids[0]} --grant-read-uri-permission -n {PKG}/.ui.{SETUP}")
+    wait(lambda: SHOW not in top(), 10, .3)
+    ok("a shared photo starts its own slideshow", on(SHOW, 30) and wait(has_photo, 20))
+    global painted
+    painted = True
+    open_settings(); time.sleep(2); grab("13-picked")
+    ok("the shared photo was copied", any(t.startswith("1 photo ·") for t in texts()), str(texts()[:8]))
+    if API >= 33:
+        tap_text("Add photos"); time.sleep(6); grab("14-picker")
+        def thumbs(): return [n for n in nodes() if re.match(r"Photo|Image", n.get("content-desc", "")) and n.get("clickable") == "true"]
+        def tap(n):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"); time.sleep(1)
+        if len(thumbs()) < 3: tap_text("Family", "Photos", seconds=5); time.sleep(3)
+        for n in thumbs()[:3]: tap(n)
+        grab("15-picker-chosen")
+        done = [n for n in nodes() if re.match(r"(Add|Done|Select)\b", n.get("text", ""))]
+        if done: tap(done[-1])
+        came = on(SHOW, 40); shown = wait(has_photo, 20); open_settings(); time.sleep(2)
+        line = [t for t in texts() if " photos ·" in t]
+        ok("photos from Android's picker are added", came and shown and line and int(line[0].split()[0]) > 1, str(line))
+    sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch()
+    ok("chosen photos stay without a network", wait(has_photo, 25) and SHOW in top())
+    sh("cmd connectivity airplane-mode disable")
+
+
 def google():
     """A real shared album, on real Android. The link is a library's own published test album; it is
     looked up when the test runs and neither it nor its photos are stored or printed here."""
@@ -295,7 +324,8 @@ def google():
     painted = False
     for link in links:
         sh(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT {link} -n {PKG}/.ui.{SETUP}")
-        if on(SHOW, 25): break
+        wait(lambda: SHOW not in top(), 10, .3)  # The slideshow of before must not count.
+        if on(SHOW, 40): break
     else:
         ok("real Google Photos album", False, "no sample album opened: " + str([t for t in texts()][-3:])[:200]); return
     wait(first_photo, 30); time.sleep(10); opened = open_settings()
