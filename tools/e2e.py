@@ -435,7 +435,12 @@ def google():
     try:
         base = "https://codeload.github.com/yumetodo/google-photos-album-image-url-fetch/tar.gz/HEAD"
         import gzip
-        data = gzip.decompress(urllib.request.urlopen(base, timeout=30).read()).decode("latin1")
+        for attempt in range(5):  # The build machine's own network drops out now and then.
+            try: packed = urllib.request.urlopen(base, timeout=30).read(); break
+            except OSError:
+                if attempt == 4: raise
+                time.sleep(10)
+        data = gzip.decompress(packed).decode("latin1")
         links = sorted(set(re.findall(r"https://photos\.app\.goo\.gl/[A-Za-z0-9]{15,20}", data)))
     except Exception as e:
         ok("sample link", False, type(e).__name__); return

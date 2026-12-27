@@ -59,4 +59,4 @@ The app reads Google's public album page, which is not an official interface and
 - Test against a real Samba server (Linux, root): `tools/samba.sh /tmp/photos`, then `LC_ALL=C.UTF-8 SMB_TEST=/tmp/photos ./gradlew testDebugUnitTest --tests '*NetworkTest*'`. The folder is emptied.
 - Libraries: every file is pinned by SHA-256. After changing a version, run `./gradlew --write-verification-metadata sha256 testDebugUnitTest lintRelease assembleRelease assembleDebug` on Linux and review the difference.
 
-Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0. Headings: Marcellus by Astigmatic, [SIL Open Font License](licenses/Marcellus-OFL.txt).
+Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0. Headings: Marcellus by Astigmatic, [SIL Open Font License](licenses/Marcellus-OFL.txt). The licences of all libraries are in [licenses.txt](app/src/main/assets/licenses.txt), also inside the APK.
