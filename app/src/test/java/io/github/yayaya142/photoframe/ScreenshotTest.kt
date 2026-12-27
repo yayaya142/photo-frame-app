@@ -45,8 +45,14 @@ class ScreenshotTest : ScreenTestBase() {
         tapText(a.get(), R.string.account_sign_in)
         waitFor("code") { "ABCD-EFGH" in texts(a.get()) }
         pass(500); save("setup-signin-$v", a.get())
+        google.signedIn = true
+        waitFor("albums") { app.getString(R.string.account_choose) in texts(a.get()) }
+        pass(500); save("setup-albums-$v", a.get())
         a.get().onBackPressedDispatcher.onBackPressed()
-        app.accountStore.clientId = ""
+        tapText(a.get(), R.string.account_offer)
+        pass(300); save("setup-connected-$v", a.get())
+        a.get().onBackPressedDispatcher.onBackPressed()
+        google.signedIn = false; app.accountStore.signOut(); app.accountStore.clientId = ""
         a.get().onBackPressedDispatcher.onBackPressed()
         tapText(a.get(), R.string.google_title)
         pass(500); save("setup-link-$v", a.get())
