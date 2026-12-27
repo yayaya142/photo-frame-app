@@ -73,7 +73,7 @@ class SlideshowController(
     private val controls = ControlsView(
         context,
         onPrevious = { send(Command.PREVIOUS) }, onPlayPause = ::togglePause, onNext = { send(Command.NEXT) },
-        onFavorite = ::toggleFavorite, onHide = ::hideCurrent, onSettings = onSettings,
+        onFavorite = ::toggleFavorite, onHide = ::hideCurrent, onSettings = { viewer.close(slowly = false); onSettings() },
     )
 
     private val viewer = PhotoViewer(context, onClosed = ::viewerClosed, onTouched = ::keepViewer, onSwipe = { if (it) next() else previous() })

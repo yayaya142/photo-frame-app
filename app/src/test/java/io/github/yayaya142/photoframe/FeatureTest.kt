@@ -110,6 +110,10 @@ class FeatureTest : ScreenTestBase() {
         waitFor("closing") { !a.get().controller!!.isViewing }
         waitFor("the slideshow goes on") { a.get().photos != pair }
         a.get().controller!!.view(0)
+        waitFor("the large photo") { a.get().controller!!.isViewing }
+        a.get().findViewById<View>(R.id.settings_button).performClick()
+        assertFalse("the settings close it", a.get().controller!!.isViewing)
+        a.get().controller!!.view(0)
         a.pause().stop()
         assertFalse("coming back shows the slideshow", a.get().controller!!.isViewing)
         a.destroy()
