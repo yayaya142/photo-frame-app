@@ -168,7 +168,7 @@
     <string name="upd_failed_verify">The downloaded file did not pass the safety check, so it was not installed.</string>
     <string name="upd_failed_install">The update was not installed.</string>
     <string name="upd_allow">Allow installing updates from this app, then come back and tap again.</string>
-    <string name="credits">Works from a public album link. Not affiliated with Google.</string>
+    <string name="credits">Not affiliated with Google.</string>
     <string name="years_ago_one">One year ago today</string>
     <string name="years_ago_many">%1$d years ago today</string>
     <string name="connect_offline">Could not connect. Check the internet connection and try again.</string>
