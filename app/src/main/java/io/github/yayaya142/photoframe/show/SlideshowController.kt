@@ -165,6 +165,8 @@ class SlideshowController(
         // Over many minutes the motion would be invisible and only keep the tablet warm.
         slides.slideMs = minOf(prefs.intervalSec, 60) * 1000L + prefs.transitionMs
         slides.paused = false
+        overlay.live = true
+        overlay.wanders = prefs.clockWanders
         overlay.apply(prefs.look)
         updateNight()
     }

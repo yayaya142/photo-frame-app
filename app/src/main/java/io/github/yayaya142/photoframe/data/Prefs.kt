@@ -87,6 +87,7 @@ class Prefs(context: Context) {
     var clockFont by enum(ClockFont.THIN)
     var clockSize by enum(ClockSize.MEDIUM)
     var clockPlace by enum(ClockPlace.BOTTOM_START)
+    var clockWanders by bool(true)
 
     val look get() = Look(showClock, showDate, showPhotoDate, showPlace, showFolder, clockFont, clockSize, clockPlace)
 

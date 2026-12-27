@@ -11,13 +11,18 @@ import android.graphics.Color
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.core.view.children
+import io.github.yayaya142.photoframe.data.ClockPlace
 import io.github.yayaya142.photoframe.data.FitMode
 import io.github.yayaya142.photoframe.data.Motion
 import io.github.yayaya142.photoframe.data.MotionStrength
 import io.github.yayaya142.photoframe.data.NightMode
 import io.github.yayaya142.photoframe.data.PhotoDb
 import io.github.yayaya142.photoframe.data.Transition
+import io.github.yayaya142.photoframe.show.OverlayView
 import io.github.yayaya142.photoframe.show.Slide
 import io.github.yayaya142.photoframe.show.SlideView
 import io.github.yayaya142.photoframe.show.SlideshowActivity
@@ -27,6 +32,7 @@ import io.github.yayaya142.photoframe.system.StartReceiver
 import io.github.yayaya142.photoframe.ui.Samples
 import io.github.yayaya142.photoframe.ui.SettingsActivity
 import kotlinx.coroutines.runBlocking
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -116,6 +122,35 @@ class FeatureTest : ScreenTestBase() {
         a.get().controller!!.view(0)
         a.pause().stop()
         assertFalse("coming back shows the slideshow", a.get().controller!!.isViewing)
+        a.destroy()
+    }
+
+    @Test fun `the clock visits all corners and always comes back from a breath`() {
+        for (home in ClockPlace.entries) {
+            val day = (0L..23L).map { OverlayView.cornerAt(home, it) }
+            assertEquals("each corner gets a quarter of the day", setOf(6), day.groupingBy { it }.eachCount().values.toSet())
+            assertEquals(4, day.toSet().size)
+        }
+        val a = openWithPair()
+        val screen = a.get().window.decorView
+        fun overlay(v: View): OverlayView? = v as? OverlayView ?: (v as? ViewGroup)?.children?.firstNotNullOfOrNull { overlay(it) }
+        val overlay = overlay(screen)!!
+        val words = overlay.children.first { it is FrameLayout }
+        val before = a.get().photos
+        waitFor("the next photo") { pass(1_000); a.get().photos != before }
+        waitFor("a whole breath") { pass(500); words.alpha == 1f && words.scaleX == 1f && overlay.alpha == 1f }
+        // The hour of another corner has come: it moves there and is fully visible again.
+        val clock = (words as ViewGroup).getChildAt(0)
+        fun gravity() = (clock.layoutParams as FrameLayout.LayoutParams).gravity
+        overlay.wanders = false
+        val now = ZonedDateTime.now().let { it.toLocalDate().toEpochDay() + it.hour }
+        val home = ClockPlace.BOTTOM_START
+        overlay.apply(app.prefs.look.copy(corner = home))
+        val old = gravity()
+        overlay.wanders = true
+        overlay.refresh()
+        if (OverlayView.cornerAt(home, now) != home) waitFor("the other corner") { pass(500); gravity() != old }
+        waitFor("being visible again") { pass(500); overlay.alpha == 1f }
         a.destroy()
     }
 

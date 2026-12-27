@@ -40,8 +40,21 @@ class OverlayView(context: Context) : FrameLayout(context) {
     private val taken = text("sans-serif-medium")
     private val place = text("sans-serif")
     private val infoBox = column(taken, place)
+    /** The words without their shades: a shade that breathes would look like a flickering screen. */
+    private val words = FrameLayout(context)
     private var clockAtTop = false
+    private var placed = ClockPlace.BOTTOM_START
+    /** What is written now. During a breath [next] already holds what follows. */
     private var photos: List<Photo> = emptyList()
+    private var next: List<Photo> = emptyList()
+    private var breathing = false
+    private var moving = false
+    private var driftTo = 0f to 0f
+
+    /** On the real screen it breathes and glides; the small previews hold still. */
+    var live = false
+    /** Goes to another corner every hour. */
+    var wanders = false
     private var look = Look()
 
     /** Only a faint clock, for the night. */
@@ -50,7 +63,8 @@ class OverlayView(context: Context) : FrameLayout(context) {
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        addView(topShade); addView(bottomShade); addView(clockBox); addView(infoBox)
+        addView(topShade); addView(bottomShade); addView(words, LayoutParams(-1, -1))
+        words.addView(clockBox); words.addView(infoBox)
     }
 
     fun apply(look: Look) {
@@ -64,7 +78,35 @@ class OverlayView(context: Context) : FrameLayout(context) {
         layoutText(); refresh()
     }
 
-    fun setPhotos(photos: List<Photo>) { this.photos = photos; refresh() }
+    fun setPhotos(photos: List<Photo>) {
+        next = photos
+        if (breathing) return
+        val sameOnes = photos.map { it.id } == this.photos.map { it.id }
+        if (!live || width == 0 || photos.isEmpty() || sameOnes) { settle(); return }
+        breathing = true
+        words.animate().alpha(.2f).scaleX(.985f).scaleY(.985f).setDuration(700).withEndAction {
+            breathing = false
+            settle()
+            words.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(1100)
+        }
+    }
+
+    private fun settle() { photos = next; refresh() }
+
+    /** Fades out, and comes back in the corner of this hour. */
+    private fun move() {
+        moving = true
+        animate().alpha(0f).setDuration(1200).withEndAction {
+            layoutText()
+            drift(ZonedDateTime.now(), glide = false)
+            moving = false
+            refresh()
+            animate().alpha(1f).setDuration(1600)
+        }
+    }
+
+    private fun corner(now: ZonedDateTime) =
+        if (wanders) cornerAt(look.corner, now.toLocalDate().toEpochDay() + now.hour) else look.corner
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -82,7 +124,8 @@ class OverlayView(context: Context) : FrameLayout(context) {
         place.setTextSize(0, small * .88f)
         shadow(time, clock * .05f); shadow(date, small * .25f); shadow(taken, small * .25f); shadow(place, small * .25f)
 
-        val place = look.corner
+        val place = corner(ZonedDateTime.now())
+        placed = place
         clockAtTop = place == ClockPlace.TOP_START || place == ClockPlace.TOP_END
         val clockEnd = place == ClockPlace.BOTTOM_END || place == ClockPlace.TOP_END
         val margin = (base * .05f).toInt()
@@ -120,21 +163,24 @@ class OverlayView(context: Context) : FrameLayout(context) {
         topShade.visibility = if (clockOn && clockAtTop && !nightClock) VISIBLE else GONE
         bottomShade.visibility = if (!nightClock && (infoOn || clockOn && !clockAtTop)) VISIBLE else GONE
         clockBox.alpha = if (nightClock) .45f else 1f
-        drift(now)
+        drift(now, glide = live)
+        if (live && width > 0 && !moving && corner(now) != placed) move()
     }
 
     /** Walks slowly around a small circle, so no pixel shows the same white line all day. */
-    private fun drift(now: ZonedDateTime) {
+    private fun drift(now: ZonedDateTime, glide: Boolean) {
         val minute = now.toEpochSecond() / 60
         val reach = min(width, height) * (if (nightClock) .10f else .018f)
         val angle = minute * 0.7
         val x = (cos(angle) * reach).toFloat()
         val y = (sin(angle * 1.3) * reach).toFloat()
+        if (glide && driftTo == x to y) return
+        driftTo = x to y
         for (box in listOf(clockBox, infoBox)) {
-            if (nightClock) {
-                box.translationX = x + if (box.layoutDirectionIsEnd()) -reach else reach
-                box.translationY = y + if (clockAtTop) reach else -reach
-            } else { box.translationX = x; box.translationY = y }
+            val toX = if (nightClock) x + (if (box.layoutDirectionIsEnd()) -reach else reach) else x
+            val toY = if (nightClock) y + (if (clockAtTop) reach else -reach) else y
+            if (glide) box.animate().translationX(toX).translationY(toY).setDuration(2500)
+            else { box.animate().cancel(); box.translationX = toX; box.translationY = toY }
         }
     }
 
@@ -177,5 +223,13 @@ class OverlayView(context: Context) : FrameLayout(context) {
 
     private fun shade(direction: GradientDrawable.Orientation) = View(context).apply {
         background = GradientDrawable(direction, intArrayOf(0x99000000.toInt(), 0x47000000, 0))
+    }
+
+    companion object {
+        /** One corner after the other, so each gets the same share of the day. */
+        internal fun cornerAt(home: ClockPlace, hour: Long): ClockPlace {
+            val corners = listOf(ClockPlace.BOTTOM_START, ClockPlace.BOTTOM_END, ClockPlace.TOP_START, ClockPlace.TOP_END)
+            return corners[Math.floorMod(corners.indexOf(home).coerceAtLeast(0) + hour, 4L).toInt()]
+        }
     }
 }

@@ -388,6 +388,7 @@ class SettingsActivity : ComponentActivity() {
             prefs.clockPlace, columns = 4,
             thumb = { corner -> previews.still(radius, clockLook { copy(corner = corner) }) { it.full(0) } },
         ) { prefs.clockPlace = it; changed() },
+        kit.toggle(getString(R.string.clock_wanders), getString(R.string.clock_wanders_text), prefs.clockWanders) { prefs.clockWanders = it; changed() },
         kit.toggle(getString(R.string.show_clock), null, prefs.showClock) { prefs.showClock = it; changed() },
         kit.toggle(getString(R.string.show_date), null, prefs.showDate) { prefs.showDate = it; changed() },
         kit.toggle(getString(R.string.show_photo_date), null, prefs.showPhotoDate) { prefs.showPhotoDate = it; changed() },
