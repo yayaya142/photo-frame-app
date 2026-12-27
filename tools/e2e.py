@@ -191,6 +191,8 @@ def main():
     sh("cmd connectivity airplane-mode disable")
 
     adb("install", "-r", APK, check=True, timeout=180); launch()
+    # Android may still be closing the old version, and then closes what was just opened as well.
+    if not on(SHOW, 10): print("Opened again after the update:", top(), flush=True); launch()
     ok("settings survive an update", on(SHOW, 25) and wait(has_photo, 25))
 
     push(20); push(21); sh("rm /sdcard/Pictures/Family/photo1.jpg"); scan(); time.sleep(14); grab("06-after-scan")
@@ -265,6 +267,14 @@ def network_folder():
     def add(i): shutil.copy(paint(i, 2400, 1600), f"{nas}/net{i}.jpg")
     for i in range(3): add(i)
     def fill(values):
+        # A busy emulator can lose a typed letter. A password shows only its length.
+        for _ in range(3):
+            put(values)
+            now = [n.get("text", "") for n in nodes() if n.get("class") == "android.widget.EditText"]
+            if now[:2] == values[:2] and (len(now) < 3 or len(now[2]) in (0, len(values[2]))): break
+            print("Typed again, the fields held", now[:2], flush=True)
+        grab("19-network"); sh("input keyevent 66")
+    def put(values):
         for i, value in enumerate(values):
             fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
             if len(fields) <= i: sh("input keyevent 61")
@@ -272,7 +282,6 @@ def network_folder():
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", fields[i].get("bounds")))
                 sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             time.sleep(1); sh("input keyevent 123"); sh("input keyevent " + " ".join(["67"] * 45)); sh(f"input text '{value}'"); time.sleep(.5)
-        grab("19-network"); sh("input keyevent 66")
     sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("Network folder"); time.sleep(2)
     fill(["10.0.2.2:4450/Photos", "frame", "wrong-password"])
     refused = wait(lambda: any("user name or password is wrong" in t for t in texts()), 30, 1); grab("19-network-refused")
