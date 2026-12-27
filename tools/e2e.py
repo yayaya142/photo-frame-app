@@ -263,13 +263,14 @@ def google_sign_in():
     open("client.json", "w").write(client); adb("push", "client.json", "/sdcard/Download/client_secret_test.json"); scan(); time.sleep(2)
     sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("My Google Photos"); tap_text("Sync my albums automatically"); time.sleep(2); grab("16-account")
     tap_text("Choose the client file"); time.sleep(4); grab("17-client-file")
-    chosen = tap_text("client_secret_test.json", seconds=6)
-    if not chosen: sh("input keyevent 4")
-    offered = chosen and tap_text("Sign in with Google", seconds=15)
+    for _ in range(4):  # Android 11's file list ignores a tap while it is still settling.
+        tap_text("client_secret_test.json", seconds=4)
+        if on(SETUP, 5): break
+    offered = tap_text("Sign in with Google", seconds=15)
     ok("the client file is accepted", offered, "" if offered else str(texts())[:300])
     if offered:
-        time.sleep(1); grab("18-signing-in"); time.sleep(5)
-        ok("Google's refusal is explained", "Sign in with Google" in texts(), str(texts())[:300])  # Back on the page, with a message.
+        time.sleep(3); grab("18-signing-in")  # The message is a toast, which only the picture shows.
+        ok("Google's refusal leads back to the page", wait(lambda: "Sign in with Google" in texts(), 15), str(texts())[:300])
         adb("root"); time.sleep(3); adb("wait-for-device")
         stored = sh(f"cat /data/data/{PKG}/shared_prefs/google_account.xml")
         ok("the secret is stored encrypted", "clientSecret" in stored and "made-up-for-the-test" not in stored, re.sub(r">[^<]{30,}<", ">...<", stored)[:300])
