@@ -12,6 +12,10 @@ import io.github.yayaya142.photoframe.google.JsonHttp
 import io.github.yayaya142.photoframe.google.KeystoreVault
 import io.github.yayaya142.photoframe.google.PlainJsonHttp
 import io.github.yayaya142.photoframe.google.Vault
+import io.github.yayaya142.photoframe.network.NetworkOpener
+import io.github.yayaya142.photoframe.network.NetworkPhotos
+import io.github.yayaya142.photoframe.network.NetworkStore
+import io.github.yayaya142.photoframe.network.SmbOpener
 import io.github.yayaya142.photoframe.sync.HttpDownload
 import io.github.yayaya142.photoframe.sync.PhotoDownload
 import io.github.yayaya142.photoframe.sync.SyncEngine
@@ -27,10 +31,13 @@ class App : Application() {
     val repo by lazy { PhotoRepository(this, prefs) }
     val accountStore by lazy { AccountStore(this, vault) }
     val account by lazy { AccountClient(accountStore, accountHttp) }
-    val sync by lazy { SyncEngine(this, prefs, repo, scope, albumClient, photoDownload, account = { account }) }
+    val networkStore by lazy { NetworkStore(this, vault) }
+    private val network by lazy { NetworkPhotos(this, networkStore, networkOpener) }
+    val sync by lazy { SyncEngine(this, prefs, repo, scope, albumClient, photoDownload, account = { account }, network = { network }) }
 
     /** Replaced by tests before the first use of [sync], so they never touch the network. */
     internal var albumClient = AlbumClient()
+    internal var networkOpener: NetworkOpener = SmbOpener
     internal var vault: Vault = KeystoreVault
     internal var accountHttp: JsonHttp = PlainJsonHttp
     internal var photoDownload: PhotoDownload = HttpDownload { if (prefs.sourceType == SourceType.ACCOUNT) account.token() else null }

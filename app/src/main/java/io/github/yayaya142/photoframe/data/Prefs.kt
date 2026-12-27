@@ -6,9 +6,9 @@ import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
 enum class SourceType {
-    NONE, GOOGLE, DEVICE_ALBUM, FOLDER, PICKED, ACCOUNT;
-    /** Albums that live at Google and are downloaded and kept up to date by the app. */
-    val synced get() = this == GOOGLE || this == ACCOUNT
+    NONE, GOOGLE, DEVICE_ALBUM, FOLDER, PICKED, ACCOUNT, NETWORK;
+    /** Photos that live elsewhere and are downloaded and kept up to date by the app. */
+    val synced get() = this == GOOGLE || this == ACCOUNT || this == NETWORK
 }
 enum class FitMode { PAIR, BLUR, FILL }
 enum class Transition { FADE, SLIDE, ZOOM, BLACK, RANDOM, NONE }

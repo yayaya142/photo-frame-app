@@ -24,6 +24,9 @@ import io.github.yayaya142.photoframe.google.AlbumUnavailableException
 import io.github.yayaya142.photoframe.google.NotAlbumLinkException
 import io.github.yayaya142.photoframe.local.LocalAlbums
 import io.github.yayaya142.photoframe.local.PickedPhotos
+import io.github.yayaya142.photoframe.network.NetworkException
+import io.github.yayaya142.photoframe.network.NetworkLogin
+import io.github.yayaya142.photoframe.network.NetworkPhotos
 import io.github.yayaya142.photoframe.show.Images
 import java.io.IOException
 import java.io.InputStream
@@ -70,6 +73,7 @@ class SyncEngine(
     private val freeBytes: () -> Long = { StatFs(repo.dir.path).availableBytes },
     private val now: () -> Long = System::currentTimeMillis,
     private val account: () -> AccountClient? = { null },
+    private val network: () -> NetworkPhotos? = { null },
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow<SyncState>(SyncState.Idle)
@@ -148,6 +152,11 @@ class SyncEngine(
             AccountException.Reason.NO_ALBUMS -> SyncError.NO_ALBUMS
             else -> SyncError.SIGN_IN
         }
+        is NetworkException -> when (e.reason) {
+            NetworkException.Reason.UNREACHABLE -> SyncError.NET_UNREACHABLE
+            NetworkException.Reason.DENIED -> SyncError.NET_DENIED
+            NetworkException.Reason.MISSING -> SyncError.NET_MISSING
+        }
         is AlbumUnavailableException -> if (e.status in 400..499 && e.status != 429) SyncError.UNAVAILABLE else SyncError.OFFLINE
         is NotAlbumLinkException -> SyncError.UNAVAILABLE
         is AlbumFormatException -> SyncError.FORMAT
@@ -172,7 +181,8 @@ class SyncEngine(
         return plan.error
     }
 
-    private suspend fun read(source: Source, onProgress: (Int) -> Unit): AlbumSnapshot {
+    private suspend fun read(source: Source, login: NetworkLogin? = null, onProgress: (Int) -> Unit): AlbumSnapshot {
+        if (source.type == SourceType.NETWORK) return networkPhotos().list(login, repo, onProgress)
         if (source.type == SourceType.GOOGLE) return client.fetch(source.value, onProgress)
         val account = account() ?: throw AccountException(AccountException.Reason.SIGN_IN_AGAIN)
         val album = account.fetch(context.getString(R.string.app_name), onProgress)
@@ -181,6 +191,8 @@ class SyncEngine(
         val saved = repo.all().filter { it.file != null }.associateBy { it.id }
         return album.copy(photos = album.photos.map { p -> saved[p.id]?.let { p.copy(url = it.url) } ?: p })
     }
+
+    private fun networkPhotos() = network() ?: throw NetworkException(NetworkException.Reason.UNREACHABLE)
 
     private fun listLocal(source: Source): SyncError? {
         val found = LocalAlbums.list(context, source, repo.all().associateBy { it.id })
@@ -197,22 +209,22 @@ class SyncEngine(
      * Reads an album the user just picked. The current source is replaced only after the new one
      * was read successfully, so a wrong link never costs the photos that already work.
      */
-    suspend fun connect(source: Source): Source {
+    suspend fun connect(source: Source, login: NetworkLogin? = null): Source {
         // The old source may be in the middle of thousands of downloads. Do not wait for those.
         synchronized(this) { job?.cancel() }
-        return mutex.withLock { connectLocked(source) }.also { requestTopUp() }
+        return mutex.withLock { connectLocked(source, login) }.also { requestTopUp() }
     }
 
-    private suspend fun connectLocked(source: Source): Source =
+    private suspend fun connectLocked(source: Source, login: NetworkLogin?): Source =
         withContext(Dispatchers.IO) {
             try {
                 _state.value = SyncState.Listing(0)
                 val ready: Source
                 val photos: List<Photo>
-                if (source.type == SourceType.ACCOUNT) {
-                    val album = read(source) { _state.value = SyncState.Listing(it) }
+                if (source.type == SourceType.ACCOUNT || source.type == SourceType.NETWORK) {
+                    val album = read(source, login) { _state.value = SyncState.Listing(it) }
                     if (album.photos.isEmpty()) throw EmptyAlbumException()
-                    ready = source.copy(title = album.title.orEmpty())
+                    ready = source.copy(title = album.title ?: source.title)
                     photos = with(SyncPlanner) { album.photos.map { it.toPhoto() } }
                 } else if (source.type == SourceType.GOOGLE) {
                     val link = AlbumLink.extract(source.value) ?: throw NotAlbumLinkException()
@@ -226,6 +238,8 @@ class SyncEngine(
                     if (photos.isEmpty()) throw EmptyAlbumException()
                 }
                 repo.switchTo(ready, photos)
+                // A password is kept only for the folder that is in use.
+                if (source.type != SourceType.NETWORK) context.app.networkStore.login = null else if (login != null) context.app.networkStore.login = login
                 prefs.lastSyncError = ""
                 prefs.lastSyncTry = now()
                 prefs.lastSyncOk = now()
@@ -344,14 +358,16 @@ class SyncEngine(
         val failuresInARow = AtomicInteger()
         var full = false
         var lastFailure: SyncError? = null
-        coroutineScope {
+        val fromNetwork = prefs.sourceType == SourceType.NETWORK
+        try { coroutineScope {
             List(PARALLEL) {
                 async {
                     while (isActive && !full && addressesValid() && failuresInARow.get() < GIVE_UP_AFTER) {
                         val photo = synchronized(queue) { queue.removeFirstOrNull() } ?: break
                         if (!makeRoom(photo)) { full = true; break }
                         try {
-                            download.open("${photo.url}=w$edge-h$edge") { length, input ->
+                            if (fromNetwork) networkPhotos().download(photo, edge, repo)
+                            else download.open("${photo.url}=w$edge-h$edge") { length, input ->
                                 repo.store(photo, input, length, Images::isImage)
                             }
                             failuresInARow.set(0)
@@ -364,7 +380,7 @@ class SyncEngine(
                     }
                 }
             }.awaitAll()
-        }
+        } } finally { if (fromNetwork) networkPhotos().close() }
         if (full && repo.stats().ready == 0) return SyncError.STORAGE
         return if (failuresInARow.get() >= GIVE_UP_AFTER || repo.stats().ready == 0) lastFailure else null
     }

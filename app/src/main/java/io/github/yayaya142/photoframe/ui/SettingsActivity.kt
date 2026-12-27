@@ -188,7 +188,7 @@ class SettingsActivity : ComponentActivity() {
             })
             val s = app.repo.stats()
             counts.update(when (now.type) {
-                SourceType.GOOGLE, SourceType.ACCOUNT -> getString(R.string.photos_saved, s.ready, s.total, size(s.bytes))
+                SourceType.GOOGLE, SourceType.ACCOUNT, SourceType.NETWORK -> getString(R.string.photos_saved, s.ready, s.total, size(s.bytes))
                 SourceType.PICKED -> resources.getQuantityString(R.plurals.photos_size, s.total, s.total, size(s.bytes))
                 else -> resources.getQuantityString(R.plurals.photos_count, s.total, s.total)
             })

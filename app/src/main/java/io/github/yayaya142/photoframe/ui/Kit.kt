@@ -471,6 +471,9 @@ fun message(context: Context, error: String): String = context.getString(
         SyncError.SIGN_IN -> R.string.err_sign_in
         SyncError.NOT_APPROVED -> R.string.err_not_approved
         SyncError.NO_ALBUMS -> R.string.err_no_albums
+        SyncError.NET_UNREACHABLE -> R.string.err_net_unreachable
+        SyncError.NET_DENIED -> R.string.err_net_denied
+        SyncError.NET_MISSING -> R.string.err_net_missing
         SyncError.UNKNOWN, null -> R.string.err_unknown
     },
 )

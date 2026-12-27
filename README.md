@@ -26,6 +26,12 @@ The app keeps its own copies, only on the tablet. New photos do not arrive by th
 
 Anyone who has the link can see the album. The app keeps the link only on the tablet.
 
+**Network folder** (private, updates by itself, no Google): a shared folder on a computer or network drive (NAS) at home.
+1. Share the folder and give one user permission to read it. SMB 2 or newer is needed; folders open to everyone are not supported.
+2. In the app choose "Network folder" and enter the folder, such as `192.168.1.20/Photos`, with that user's name and password.
+
+Folders inside it are included. The app looks for changes when it opens and every hour, only reads, and keeps screen-size copies for when the network is off. It does not need the internet. JPEG, PNG, WebP, HEIC and BMP are shown.
+
 **Album on this tablet:** allow access to photos and choose an album or a folder.
 
 ## Use
@@ -50,6 +56,7 @@ The app reads Google's public album page, which is not an official interface and
 - New version: raise `appVersion` in `app/build.gradle.kts`, push, then Actions → Release → Run workflow. With the signing key in the secrets, GitHub Actions builds, signs and publishes it.
 - Signing: the key is **not** in this repository. It belongs in the Actions secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Keep a copy: without it, updating means uninstalling the app first.
 
+- Test against a real Samba server (Linux, root): `tools/samba.sh /tmp/photos`, then `LC_ALL=C.UTF-8 SMB_TEST=/tmp/photos ./gradlew testDebugUnitTest --tests '*NetworkTest*'`. The folder is emptied.
 - Libraries: every file is pinned by SHA-256. After changing a version, run `./gradlew --write-verification-metadata sha256 testDebugUnitTest lintRelease assembleRelease assembleDebug` on Linux and review the difference.
 
 Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0. Headings: Marcellus by Astigmatic, [SIL Open Font License](licenses/Marcellus-OFL.txt).

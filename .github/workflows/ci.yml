@@ -18,7 +18,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
       - name: Unit tests and lint
-        run: ./gradlew testDebugUnitTest lintRelease
+        env: { LC_ALL: C.UTF-8 }
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends samba > /dev/null
+          mkdir -p "$RUNNER_TEMP/nas" && sudo tools/samba.sh "$RUNNER_TEMP/nas"
+          SMB_TEST="$RUNNER_TEMP/nas" ./gradlew testDebugUnitTest lintRelease
       - name: Release build, signed with a throwaway key for the emulator tests
         run: |
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -alias photoframe -keyalg RSA -validity 9 -dname CN=test -storepass throwaway
@@ -52,6 +56,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: "pip install --require-hashes --only-binary=:all: -r tools/requirements.txt"
+      - name: A network drive for the test
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends samba > /dev/null
+          mkdir -p "$RUNNER_TEMP/nas" && sudo tools/samba.sh "$RUNNER_TEMP/nas"
+          echo "NAS=$RUNNER_TEMP/nas" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.api }}

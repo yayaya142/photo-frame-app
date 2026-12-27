@@ -1,12 +1,15 @@
 package io.github.yayaya142.photoframe.ui
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -47,6 +50,8 @@ import io.github.yayaya142.photoframe.local.DeviceAlbum
 import io.github.yayaya142.photoframe.local.LocalAlbums
 import io.github.yayaya142.photoframe.local.PhotoAccess
 import io.github.yayaya142.photoframe.local.PickedPhotos
+import io.github.yayaya142.photoframe.network.NetworkAddress
+import io.github.yayaya142.photoframe.network.NetworkLogin
 import io.github.yayaya142.photoframe.show.MiniScreen
 import io.github.yayaya142.photoframe.show.SlideshowActivity
 import io.github.yayaya142.photoframe.sync.SyncError
@@ -60,7 +65,7 @@ import kotlinx.coroutines.withContext
 
 /** Choosing where the photos come from: on the first run, from the settings, or by sharing a link. */
 class SetupActivity : ComponentActivity() {
-    private enum class Step { HOME, PICK, ACCOUNT, LINK, DEVICE }
+    private enum class Step { HOME, PICK, ACCOUNT, LINK, NETWORK, DEVICE }
 
     private lateinit var kit: Kit
     private lateinit var root: FrameLayout
@@ -152,7 +157,7 @@ class SetupActivity : ComponentActivity() {
 
     private fun show(next: Step) {
         step = next
-        when (next) { Step.HOME -> showHome(); Step.PICK -> showPick(); Step.ACCOUNT -> showAccount(); Step.LINK -> showLink(); Step.DEVICE -> showDevice() }
+        when (next) { Step.HOME -> showHome(); Step.PICK -> showPick(); Step.ACCOUNT -> showAccount(); Step.LINK -> showLink(); Step.NETWORK -> showNetwork(); Step.DEVICE -> showDevice() }
     }
 
     // ---- The picture at the side ----
@@ -209,6 +214,7 @@ class SetupActivity : ComponentActivity() {
             } else addView(header(getString(R.string.change_title)))
             addView(option(R.drawable.ic_cloud, R.string.picked_title, R.string.picked_text) { show(Step.PICK) })
             addView(option(R.drawable.ic_link, R.string.google_title, R.string.google_text) { show(Step.LINK) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
+            addView(option(R.drawable.ic_network, R.string.net_title, R.string.net_text) { show(Step.NETWORK) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
             addView(option(R.drawable.ic_device, R.string.device_title, R.string.device_text) { show(Step.DEVICE) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
         }
         setPage(content, centered = kit.wide)
@@ -509,6 +515,63 @@ class SetupActivity : ComponentActivity() {
         else showLink(getString(if (AlbumLink.isPrivateLink(text)) R.string.private_link else R.string.bad_link))
     }
 
+    // ---- A folder on the home network ----
+
+    private var typed: NetworkLogin? = null
+    private val askNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val login = typed ?: return@registerForActivityResult
+        if (allowed) connectNetwork(login) else showNetwork(getString(R.string.net_permission))
+    }
+
+    private fun input(hint: Int, value: String, type: Int, last: Boolean = false) = EditText(this).apply {
+        inputType = type
+        typeface = Typeface.DEFAULT // Password fields would use another one.
+        setText(value); this.hint = getString(hint); contentDescription = getString(hint)
+        setTextColor(kit.color(R.color.text)); setHintTextColor(kit.color(R.color.muted)); textSize = 17f
+        isSingleLine = true
+        textDirection = View.TEXT_DIRECTION_LTR
+        background = kit.shape(kit.color(R.color.field), 14)
+        setPadding(kit.dp(18), kit.dp(14), kit.dp(18), kit.dp(14))
+        imeOptions = (if (last) EditorInfo.IME_ACTION_GO else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) }
+    }
+
+    private fun showNetwork(error: String? = null) {
+        val saved = app.networkStore.login
+        val before = typed ?: saved
+        val text = InputType.TYPE_CLASS_TEXT
+        val address = input(R.string.net_address, before?.address.orEmpty(), text or InputType.TYPE_TEXT_VARIATION_URI)
+        val user = input(R.string.net_user, before?.user.orEmpty(), text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        // A saved password is never shown again; an empty field keeps it.
+        val password = input(if (saved == null) R.string.net_password else R.string.net_password_saved, "", text or InputType.TYPE_TEXT_VARIATION_PASSWORD, last = true)
+        val problem = kit.text(error.orEmpty(), 15f, R.color.danger).apply { visibility = if (error == null) View.GONE else View.VISIBLE; setPadding(kit.dp(4), kit.dp(12), 0, 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        fun go() {
+            val where = NetworkAddress.parse(address.text.toString())
+            val name = user.text.toString().trim()
+            // The saved password goes only to the server and user it belongs to.
+            val same = saved != null && where != null && NetworkAddress.parse(saved.address)?.host.equals(where.host, true) && saved.user == name
+            val key = password.text.toString().ifEmpty { if (same) saved.password else "" }
+            typed = NetworkLogin(where?.toString() ?: address.text.toString().trim(), name, "")
+            if (where == null || name.isEmpty() || key.isEmpty()) {
+                problem.text = getString(if (where == null) R.string.net_bad_address else R.string.net_no_password); problem.visibility = View.VISIBLE
+                return
+            }
+            val login = NetworkLogin(where.toString(), name, key).also { typed = it }
+            if (Build.VERSION.SDK_INT >= 37 && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) askNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            else connectNetwork(login)
+        }
+        password.setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_NULL) go(); true }
+        setPage(kit.column(
+            header(getString(R.string.net_title)),
+            kit.text(getString(R.string.net_help), 16f, R.color.muted).apply { setPadding(0, 0, 0, kit.dp(8)) },
+            address, user, password, problem,
+            kit.button(getString(R.string.start_slideshow)) { go() }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(18) } },
+            kit.detail(getString(R.string.net_privacy)).apply { setPadding(kit.dp(4), kit.dp(16), kit.dp(4), 0) },
+        ), centered = kit.wide)
+    }
+
+    private fun connectNetwork(login: NetworkLogin) = connect(Source(SourceType.NETWORK, login.address, NetworkAddress.parse(login.address)!!.name), login)
+
     // ---- This device ----
 
     private fun showDevice() {
@@ -598,7 +661,7 @@ class SetupActivity : ComponentActivity() {
         finish()
     }
 
-    private fun connect(source: Source) {
+    private fun connect(source: Source, login: NetworkLogin? = null) {
         val progress = showProgress(getString(R.string.reading_album))
         work?.cancel()
         work = lifecycleScope.launch {
@@ -606,13 +669,13 @@ class SetupActivity : ComponentActivity() {
                 app.sync.state.collect { if (it is SyncState.Listing && it.found > 0) progress.text = getString(R.string.found_photos, it.found) }
             }
             try {
-                app.sync.connect(source)
+                app.sync.connect(source, login)
                 openSlideshow()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val text = connectError(e)
-                if (step == Step.LINK) showLink(text) else { show(step); toast(text) }
+                if (step == Step.LINK) showLink(text) else if (step == Step.NETWORK) showNetwork(text) else { show(step); toast(text) }
             } finally {
                 counter.cancel()
             }
@@ -626,6 +689,9 @@ class SetupActivity : ComponentActivity() {
             SyncError.FORMAT -> R.string.connect_format
             SyncError.EMPTY -> R.string.waiting_nothing
             SyncError.PERMISSION -> R.string.err_permission
+            SyncError.NET_UNREACHABLE -> R.string.net_unreachable
+            SyncError.NET_DENIED -> R.string.net_denied
+            SyncError.NET_MISSING -> R.string.net_missing
             SyncError.SIGN_IN -> R.string.err_sign_in
             SyncError.NOT_APPROVED -> R.string.err_not_approved
             SyncError.NO_ALBUMS -> R.string.err_no_albums

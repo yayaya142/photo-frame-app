@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import io.github.yayaya142.photoframe.data.Photo
 import io.github.yayaya142.photoframe.data.Source
@@ -38,13 +39,8 @@ object PickedPhotos {
             }
             // The same photo picked twice has the same content, although its address is different.
             val id = "picked:" + digest.digest().joinToString("") { "%02x".format(it) }
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(original)) { decoder, info, _ ->
-                val scale = edge.toFloat() / max(info.size.width, info.size.height)
-                if (scale < 1) decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-            small.outputStream().use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) throw IOException("Photo cannot be saved") }
-            return Copy(Photo(id, id, bitmap.width, bitmap.height, takenAt(context, uri, original), null), small).also { bitmap.recycle() }
+            val size = shrink(original, small, edge)
+            return Copy(Photo(id, id, size.width, size.height, takenAt(context, uri, original), null), small)
         } catch (e: Exception) {
             small.delete()
             throw e
@@ -53,8 +49,26 @@ object PickedPhotos {
         }
     }
 
+    /** Writes [original], turned upright, in the size of the screen. */
+    fun shrink(original: File, small: File, edge: Int): Size {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(original)) { decoder, info, _ ->
+            val scale = edge.toFloat() / max(info.size.width, info.size.height)
+            if (scale < 1) decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        try {
+            small.outputStream().use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) throw IOException("Photo cannot be saved") }
+            return Size(bitmap.width, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** From the photo's own data, 0 when it says nothing. */
+    fun takenAt(file: File): Long = runCatching { LocalAlbums.takenAt(ExifInterface(file)) }.getOrDefault(0)
+
     private fun takenAt(context: Context, uri: Uri, file: File): Long {
-        val written = runCatching { LocalAlbums.takenAt(ExifInterface(file)) }.getOrDefault(0)
+        val written = takenAt(file)
         if (written > 0) return written
         return runCatching {
             context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATE_TAKEN), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else 0 }

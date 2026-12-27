@@ -160,7 +160,7 @@ def first_run():
     ok("without a source it opens the setup", on(SETUP)); time.sleep(1.5); grab("01-setup")
     ok("device albums", tap_text("Album on this tablet")); time.sleep(1); grab("02-permission")
     tap_text("Allow access"); time.sleep(1.5); grab("03-system-dialog")
-    ok("permission dialog", tap_text("Allow all", "Allow", "ALLOW")); time.sleep(3); grab("04-albums")
+    ok("permission dialog", tap_text("Allow all", "Allow", "ALLOW", seconds=60)); time.sleep(3); grab("04-albums")
     ok("choosing the album", tap_text("Family"))
     ok("goes straight to the slideshow", on(SHOW) and wait(has_photo, 15)); time.sleep(3); grab("05-slideshow")
 
@@ -230,6 +230,7 @@ def main():
     google()
     picked()
     google_sign_in()
+    network_folder()
     use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
@@ -257,15 +258,51 @@ def main():
     ok("the app does not log the private link", not leaks, str(leaks))
 
 
+def network_folder():
+    """A real Samba server on this machine, which the emulator sees as 10.0.2.2. NAS is the folder it shares."""
+    nas = os.environ.get("NAS")
+    if not nas: print("No network folder here"); return
+    def add(i): open(f"{nas}/net{i}.jpg", "wb").write(paint(i, 2400, 1600))
+    for i in range(3): add(i)
+    def fill(values):
+        for i, value in enumerate(values):
+            fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
+            if len(fields) <= i: sh("input keyevent 61")
+            else:
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", fields[i].get("bounds")))
+                sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            time.sleep(1); sh("input keyevent 123"); sh("input keyevent " + " ".join(["67"] * 45)); sh(f"input text '{value}'"); time.sleep(.5)
+        grab("19-network"); sh("input keyevent 66")
+    sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("Network folder"); time.sleep(2)
+    fill(["10.0.2.2:4450/Photos", "frame", "wrong-password"])
+    refused = wait(lambda: any("user name or password is wrong" in t for t in texts()), 30, 1); grab("19-network-refused")
+    ok("a wrong network password is explained", refused, "" if refused else str(texts())[:400])
+    fill(["10.0.2.2:4450/Photos", "frame", "test-password"])
+    connected = on(SHOW, 40) and wait(has_photo, 20)
+    if not connected: grab("19-network-failed")
+    ok("photos from a network folder", connected, "" if connected else str(texts())[:400])
+    if not connected: launch(); on(SHOW); return
+    add(3); open_settings(); time.sleep(1); tap_text("Sync now")
+    ok("a new photo in the network folder arrives", wait(lambda: any("4 of 4 photos" in t for t in texts()), 40, 1), str(texts())[:200]); grab("19-network-settings")
+    launch(); on(SHOW); wait(has_photo, 15)
+
+
 def google_sign_in():
     """The encrypted sign-in on a real Android, up to the point where Google itself answers. The client is made up."""
     client = '{"installed":{"client_id":"1-made-up.apps.googleusercontent.com","client_secret":"made-up-for-the-test"}}'
     open("client.json", "w").write(client); adb("push", "client.json", "/sdcard/Download/client_secret_test.json"); scan(); time.sleep(2)
     sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("My Google Photos"); tap_text("Sync my albums automatically"); time.sleep(2); grab("16-account")
     tap_text("Choose the client file"); time.sleep(4); grab("17-client-file")
-    for _ in range(4):  # Android 11's file list ignores a tap while it is still settling.
-        tap_text("client_secret_test.json", seconds=4)
-        if on(SETUP, 5): break
+    for attempt in range(4):
+        rows = [n.get("bounds") for n in nodes() if n.get("text") == "client_secret_test.json"]
+        if not rows: time.sleep(2); continue
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", rows[0])); adb("logcat", "-c")
+        # The middle of the name, its first letters, a long press, and the keyboard.
+        if attempt < 3: x = (x1 + x2) // 2 if attempt == 0 else x1 + 40; sh(f"input swipe {x} {(y1 + y2) // 2} {x} {(y1 + y2) // 2} {[60, 90, 900][attempt]}")
+        else: sh("input keyevent 61 61 61 61 20 66")
+        if on(SETUP, 6): print(f"File chosen at attempt {attempt}, row {rows[0]}"); break
+        grab(f"17-attempt-{attempt}")
+        print(f"Attempt {attempt} at {rows[0]} of {size()}: {top()}", *[l for l in adb("logcat", "-d").splitlines() if "ocument" in l or "input" in l.lower() or PKG in l][-15:], sep="\n", flush=True)
     offered = tap_text("Sign in with Google", seconds=15)
     ok("the client file is accepted", offered, "" if offered else str(texts())[:300])
     if offered:

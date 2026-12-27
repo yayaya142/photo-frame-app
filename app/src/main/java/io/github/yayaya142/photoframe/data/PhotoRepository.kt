@@ -89,6 +89,10 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
         }
     }
 
+    /** Learned from the photo itself once it was fetched. */
+    @Synchronized
+    fun setTaken(id: String, width: Int, height: Int, takenAt: Long) { change(id) { it.copy(width = width, height = height, takenAt = takenAt) } }
+
     @Synchronized
     private fun change(id: String, edit: (Photo) -> Photo): Photo? {
         val key = ensureLoaded() ?: return null

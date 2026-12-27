@@ -32,6 +32,10 @@ android {
         versionName = appVersion
         buildConfigField("String", "UPDATE_REPO", "\"yayaya142/photo-frame-app\"")
     }
+    packaging {
+        // Signatures and data of the full cryptography library, of which the app uses a few ciphers.
+        resources.excludes += listOf("META-INF/versions/**", "META-INF/LICENSE*", "META-INF/*.kotlin_module", "org/bouncycastle/pqc/**", "org/bouncycastle/x509/**")
+    }
     androidResources { localeFilters += listOf("en") }
     buildFeatures { buildConfig = true }
 
@@ -47,7 +51,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -63,6 +67,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            it.environment("LC_ALL", "C.UTF-8") // For files with Hebrew names.
             // Robolectric would fetch these by itself, past Gradle's verification.
             it.dependsOn(testAndroid)
             it.systemProperty("robolectric.offline", "true")
@@ -79,6 +84,7 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.exif)
     implementation(libs.zxing)
+    implementation(libs.smbj)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)
