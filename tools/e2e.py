@@ -54,7 +54,9 @@ def on(screen, seconds=20): return wait(lambda: PKG in top() and screen in top()
 
 
 def grab(name=None):
-    img = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p", binary=True))).convert("RGB")
+    raw = adb("exec-out", "screencap", "-p", binary=True)
+    # Some Android versions give no picture at all of a protected window such as the kiosk's.
+    img = Image.open(io.BytesIO(raw)).convert("RGB") if raw else Image.new("RGB", (1280, 800))
     if name: img.resize((img.width // 2, img.height // 2)).save(f"{OUT}/{name}.jpg", quality=85)
     return img
 
@@ -230,6 +232,8 @@ def main():
         sh(f"for i in $(seq 40); do input swipe {w * 3 // 4} {h // 2} {w // 4} {h // 2} 100; sleep 0.45; done", timeout=200)
     time.sleep(3); after = pss()
     ok("memory is steady over 240 photos", 0 < after < before + 60, f"{before} MB to {after} MB")
+    # On a slow emulator the last swipe can turn into a long touch, which opens the photo large.
+    if not wait(has_photo, 8): sh(f"input tap {w // 2} {h // 2}")
     ok("still running", wait(has_photo, 20) and SHOW in top()); grab("07-after-stress")
 
     if API >= 34:
@@ -372,6 +376,9 @@ def beside_kiosk(apk):
     sh(f"dumpsys deviceidle whitelist +{kiosk}"); sh(f"pm grant {kiosk} android.permission.POST_NOTIFICATIONS")
     sh("locksettings set-disabled true")
 
+    # Files written by root lack the label of the app, which then cannot open them.
+    def label(home): return f"chcon -R $(ls -Zd {home} | cut -d' ' -f1) {home}/shared_prefs"
+
     def mode(wanted):
         sh(f"am force-stop {kiosk}")
         strings = dict(url="http://10.0.2.2:8123/", photo_package=PKG, desired_mode=wanted, token=token)
@@ -379,7 +386,8 @@ def beside_kiosk(apk):
         xml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>" + "".join(f'<string name="{k}">{v}</string>' for k, v in strings.items()) + "".join(f'<boolean name="{k}" value="{str(v).lower()}" />' for k, v in flags.items()) + '<int name="brightness" value="70" /></map>'
         open(f"{OUT}/kiosk.xml", "w").write(xml); adb("push", f"{OUT}/kiosk.xml", "/data/local/tmp/kiosk.xml", check=True); os.remove(f"{OUT}/kiosk.xml")
         home = f"/data/data/{kiosk}"
-        sh(f"mkdir -p {home}/shared_prefs; cp /data/local/tmp/kiosk.xml {home}/shared_prefs/kiosk.xml; chown -R $(stat -c %u:%g {home}) {home}/shared_prefs; chmod 771 {home}/shared_prefs; chmod 660 {home}/shared_prefs/kiosk.xml; restorecon -R {home}")
+        sh(f"mkdir -p {home}/shared_prefs; cp /data/local/tmp/kiosk.xml {home}/shared_prefs/kiosk.xml; chown -R $(stat -c %u:%g {home}) {home}/shared_prefs; chmod 771 {home}/shared_prefs; chmod 660 {home}/shared_prefs/kiosk.xml; {label(home)}")
+        sh("input keyevent 3"); time.sleep(2)
         sh(f"am start -n {kiosk}/.MainActivity")
 
     def status():
@@ -406,7 +414,8 @@ def beside_kiosk(apk):
 
     ours = f"/data/data/{PKG}/shared_prefs"
     sh(f"am force-stop {PKG}"); sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
-    sh(f"for f in {ours}/*.xml; do sed -i 's#</map>#<boolean name=\"startOnBoot\" value=\"true\" /></map>#' $f; done")
+    sh(f"for f in {ours}/*.xml; do sed -i 's#</map>#<boolean name=\"startOnBoot\" value=\"true\" /></map>#' $f; done; chown $(stat -c %u:%g /data/data/{PKG}) {ours}/*; {label(f'/data/data/{PKG}')}")
+    ok("start with the tablet is switched on", "startOnBoot" in sh(f"cat {ours}/settings.xml"))
     launch(); on(SHOW); wait(has_photo, 15)
     mode("Panel")
     panel = wait(lambda: status().get("actual_mode") == "Panel" and kiosk in top(), 40, 1); grab("51-kiosk-panel")
@@ -415,6 +424,7 @@ def beside_kiosk(apk):
     ok("the photos do not cover the dashboard after a restart", kiosk in top(), top())
     mode("Photos")
     ok("and the photos open again", on(SHOW, 40) and wait(photos, 20, 1) and wait(has_photo, 10), f"{top()} {seen()}")
+    if not all(g for g, _, _ in results): print("The kiosk says:", sh(f"cat /data/data/{kiosk}/shared_prefs/safe_events.xml")[-5000:], sh(f"dumpsys activity services {kiosk}")[:1500], flush=True)
     log = adb("logcat", "-d", timeout=60)
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "ANR in" in l or ("AndroidRuntime" in l and "Process:" in l)))
     web.kill()

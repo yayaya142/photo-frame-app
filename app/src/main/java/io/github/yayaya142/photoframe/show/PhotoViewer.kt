@@ -21,10 +21,10 @@ import kotlin.math.min
 
 /**
  * One photo, whole and large. It grows out of its place in the slideshow and returns there. Two
- * fingers or a double tap look closer; a tap or a swipe up or down closes it.
+ * fingers or a double tap look closer; a tap or a swipe up or down closes it, and a swipe sideways goes on with the slideshow.
  */
 @SuppressLint("ViewConstructor")
-class PhotoViewer(context: Context, private val onClosed: () -> Unit, private val onTouched: () -> Unit) : View(context) {
+class PhotoViewer(context: Context, private val onClosed: () -> Unit, private val onTouched: () -> Unit, private val onSwipe: (forward: Boolean) -> Unit) : View(context) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
@@ -154,8 +154,9 @@ class PhotoViewer(context: Context, private val onClosed: () -> Unit, private va
             return true
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-            if (zoom > 1f || abs(vy) < abs(vx)) return false
-            close(); return true
+            if (zoom > 1f) return false
+            if (abs(vy) > abs(vx)) close() else onSwipe(vx < 0)
+            return true
         }
     })
 

@@ -76,7 +76,7 @@ class SlideshowController(
         onFavorite = ::toggleFavorite, onHide = ::hideCurrent, onSettings = onSettings,
     )
 
-    private val viewer = PhotoViewer(context, onClosed = ::viewerClosed, onTouched = ::keepViewer)
+    private val viewer = PhotoViewer(context, onClosed = ::viewerClosed, onTouched = ::keepViewer, onSwipe = { if (it) next() else previous() })
     /** The photo that was opened large. */
     private var viewing: String? = null
     private val leaveViewer = Runnable { viewer.close() }
