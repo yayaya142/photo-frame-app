@@ -24,9 +24,9 @@ class ScreenshotTest : ScreenTestBase() {
 
     private fun each(run: (String) -> Unit) {
         assumeTrue(out != null)
-        for (lang in listOf("iw", "en")) for ((name, size) in sizes) {
-            RuntimeEnvironment.setQualifiers("$lang-${if (lang == "iw") "ldrtl" else "ldltr"}-$size")
-            run("$lang-$name")
+        for ((name, size) in sizes) {
+            RuntimeEnvironment.setQualifiers("en-$size")
+            run(name)
         }
     }
 

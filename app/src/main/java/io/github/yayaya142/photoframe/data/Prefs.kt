@@ -55,7 +55,6 @@ class Prefs(context: Context) {
     var nightEndMin by int(7 * 60)
     var startOnBoot by bool(false)
     /** "" follows the system. */
-    var language by string("")
 
     var lastSyncOk by long(0)
     var lastSyncTry by long(0)

@@ -2,20 +2,18 @@ package io.github.yayaya142.photoframe.ui
 
 import android.content.Context
 import android.content.res.Configuration
-import io.github.yayaya142.photoframe.data.Prefs
 import java.util.Locale
 
-/** The language chosen in the settings, on every Android version. */
+/** The app is in English on every tablet, whatever language the tablet itself uses. */
 object Lang {
     fun wrap(base: Context): Context {
-        val tag = Prefs(base).language
-        if (tag.isEmpty()) return base
-        val locale = Locale.forLanguageTag(tag)
         val config = Configuration(base.resources.configuration)
-        config.setLocale(locale)
-        config.setLayoutDirection(locale)
+        config.setLocale(of(base))
+        config.setLayoutDirection(Locale.US)
         return base.createConfigurationContext(config)
     }
 
-    fun of(context: Context): Locale = context.resources.configuration.locales[0]
+    /** British, Australian and other English tablets keep their own way of writing dates. */
+    fun of(context: Context): Locale =
+        context.resources.configuration.locales[0].takeIf { it.language == "en" } ?: Locale.US
 }

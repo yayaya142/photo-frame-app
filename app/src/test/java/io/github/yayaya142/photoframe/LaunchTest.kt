@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSettings
@@ -119,16 +120,13 @@ class LaunchTest : ScreenTestBase() {
         s.destroy()
     }
 
-    @Test fun `the chosen language wins over the system`() {
+    @Test fun `a tablet in a right-to-left language still gets English`() {
+        RuntimeEnvironment.setQualifiers("+iw-ldrtl")
         configure()
-        app.prefs.language = "iw"
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
-        assertTrue("הגדרות" in texts(s.get()))
-        assertEquals(android.view.View.LAYOUT_DIRECTION_RTL, s.get().resources.configuration.layoutDirection)
-        app.prefs.language = "en"
-        val e = Robolectric.buildActivity(SettingsActivity::class.java).setup()
-        assertTrue("Settings" in texts(e.get()))
-        s.destroy(); e.destroy()
+        assertTrue("Settings" in texts(s.get()))
+        assertEquals(android.view.View.LAYOUT_DIRECTION_LTR, s.get().window.decorView.layoutDirection)
+        s.destroy()
     }
 
     @Test fun `a corrupt photo is skipped and fetched again`() {

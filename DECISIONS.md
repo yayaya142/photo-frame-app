@@ -1,30 +1,26 @@
-<div dir="rtl">
+# Decisions
 
-# החלטות
-
-- **שם:** Photo Frame Slideshow (תוקן האיות מ-"slidesshow"). מזהה החבילה `io.github.yayaya142.photoframe` קבוע, כי שינוי שלו ישבור עדכונים.
-- **מפתח חתימה מחוץ לריפו:** הריפו ציבורי. המפתח נמסר לבעלים ונשמר ב-Actions secrets.
-- **Views ולא Compose:** פתיחה מהירה, פחות זיכרון ו-APK קטן מ-1MB.
-- **קורא האלבום נכתב מחדש:** הפורמט נלמד ממימושים קיימים ומדפים אמיתיים, ולא הועתק קוד.
-- **מחיקה רק אחרי קריאה מלאה:** מספר הפריטים צריך להתאים למה שגוגל מדווחת.
-- **הסרה של יותר ממחצית האלבום** (ומעל 10 תמונות) דורשת סנכרון שני אחרי חצי שעה, או סנכרון ידני נוסף.
-- **אלבום ריק לא מוחק כלום:** אי אפשר להבדיל בינו לבין תקלה.
-- **התמונות בתיקיית הקבצים ולא ב-cache:** אנדרואיד מוחק את ה-cache לבד, ואז אין מצגת בלי אינטרנט.
-- **אלבום גדול ממגבלת הנפח:** תמונה שהוצגה מפנה מקום לתמונה שעדיין לא. ברירת המחדל 2GB, ותמיד נשארים 400MB פנויים.
-- **סדר אקראי:** "כבר הוצגה בסבב" נשמר לכל תמונה, ולכן פתיחה מחדש ממשיכה את הסבב.
-- **תמונות שנוספו לאלבום** מקבלות עדיפות ומופיעות תוך כמה תמונות, במקום לחכות לתורן באלבום של אלפים.
-- **ברירת מחדל להתאמה: שתיים יחד.** תמונה בלי בת זוג מוצגת שלמה על רקע מטושטש. עדיפות לזוג מאותם ימים. במסך לאורך, שתי תמונות לרוחב מוצגות זו מעל זו.
-- **חיתוך קל:** במצב "שתיים יחד", תמונה שלא מתאימה למסך בעד 17% ממלאת אותו (כך 4:3 ממלאת מסך 16:10). בזוג, עד 34%. במצב "שלמה, רקע מטושטש" לא נחתך דבר.
-- **תמונה על רקע מטושטש לא זזה:** זום היה חותך אותה או משאיר פסים. רק הרקע זז.
-- **החלקה שמאלה היא תמיד "הבאה",** גם בעברית.
-- **מיקום:** קיים רק בתמונות מקומיות (EXIF). בדף של אלבום משותף הוא לא נמצא.
-- **סרטונים:** לא מוצגים, אבל נספרים כדי לדעת שהאלבום נקרא במלואו.
-- **הסתרת תמונה** נוספה, כי בלעדיה הדרך היחידה להסיר תמונה היא למחוק אותה מהאלבום.
-- **לילה:** עמעום, שעון עמום או מסך שחור. האפליקציה לא מכבה את המסך פיזית; את זה טאסקר יכול לעשות.
-- **הפעלה אחרי הדלקה:** רק עם ההרשאה "הצגה מעל אפליקציות אחרות", שאנדרואיד דורש לפתיחה מהרקע.
-- **מסך כבוי או נעול:** פתיחת האפליקציה מדליקה את המסך ומציגה את המצגת גם מעל מסך הנעילה, כדי שטאסקר יוכל להפעיל אותה. ההגדרות נשארות מאחורי הנעילה.
-- **עדכונים:** רק בלחיצה. הקובץ מותקן אחרי בדיקת SHA-256, שם חבילה, גרסה וחתימה.
-- **גיבוי:** שום דבר לא עולה לגיבוי בענן, כי הקישור הוא מפתח לתמונות פרטיות. בהעברה ישירה ממכשיר למכשיר ההגדרות עוברות.
-- **בדיקות מול גוגל:** לא סופק קישור לאלבום האישי, ולכן נבדקו אלבומים ציבוריים. הקישורים אליהם לא נשמרו כאן.
-
-</div>
+- **Name:** Photo Frame Slideshow. The application ID `io.github.yayaya142.photoframe` is fixed, because changing it would break updates.
+- **English only:** also on tablets set to another language. Dates follow the tablet when it is set to a kind of English.
+- **Signing key outside the repository:** the repository is public. The owner holds the key and can add it to the Actions secrets.
+- **Views instead of Compose:** faster start, less memory, and an APK under 1 MB.
+- **The album reader was written from scratch:** the format was learned from existing projects and real pages. No code was copied.
+- **Photos are removed only after a full read:** the number of items has to match what Google reports.
+- **Losing more than half of the album** (and more than 10 photos) needs a second sync half an hour later, or another manual sync.
+- **An empty album deletes nothing:** it cannot be told apart from a fault.
+- **Photos are kept with the app's files, not in its cache:** Android empties caches by itself, and then there would be no slideshow offline.
+- **Albums larger than the storage limit:** a photo that was shown makes room for one that was not. The default is 2 GB, and 400 MB always stay free.
+- **Shuffle:** every photo remembers whether it was shown in this round, so reopening the app continues the round.
+- **Photos added to the album** get priority and appear within a few slides, instead of waiting their turn among thousands.
+- **Default fit: two together.** A photo without a partner is shown whole on a blurred background. Photos from the same days are paired first. On an upright screen, two wide photos are shown one above the other.
+- **Light cropping:** in "Two together", a photo that misses the screen shape by up to 17% fills it, so 4:3 fills a 16:10 screen. In a pair, up to 34%. "Whole, blurred background" crops nothing.
+- **A photo on a blurred background does not move:** zooming would crop it or show edges. Only the background moves.
+- **Place:** only for photos on the tablet (EXIF). It was not found in the page of a shared album.
+- **Videos:** not shown, but counted, to know that the whole album was read.
+- **Hiding a photo** was added because otherwise the only way to get rid of one is to delete it from the album.
+- **Night:** dim photos, a faint clock or a black screen. The app does not switch the screen off; Tasker can.
+- **Start after turning on:** only with "Display over other apps", which Android requires for opening from the background.
+- **Dark or locked screen:** opening the app turns the screen on and shows the slideshow above the lock screen, so that Tasker can start it. The settings stay behind the lock.
+- **Updates:** only on request. The file is installed after checking its SHA-256, package name, version and signature.
+- **Backup:** nothing goes to cloud backup, because the link is a key to private photos. A direct transfer to a new device includes the settings.
+- **Testing against Google:** no link to the owner's album was provided, so public albums were used. Their links are not stored here.

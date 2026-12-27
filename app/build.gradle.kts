@@ -19,7 +19,7 @@ android {
         versionName = appVersion
         buildConfigField("String", "UPDATE_REPO", "\"yayaya142/photo-frame-app\"")
     }
-    androidResources { localeFilters += listOf("en", "iw") }
+    androidResources { localeFilters += listOf("en") }
     buildFeatures { buildConfig = true }
 
     signingConfigs {

@@ -31,7 +31,7 @@ class ControlsView(
 
     init {
         bar = pill().apply {
-            // The order of player buttons does not flip in right-to-left languages.
+            // The order of player buttons is always previous, pause, next.
             layoutDirection = LAYOUT_DIRECTION_LTR
             addView(button(R.drawable.ic_prev, R.string.previous, onPrevious))
             playPause = button(R.drawable.ic_pause, R.string.pause, onPlayPause)

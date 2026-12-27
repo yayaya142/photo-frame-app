@@ -22,13 +22,11 @@ import kotlinx.coroutines.launch
 /** The front door: with a source it shows photos right away, without one it asks for it. */
 class SlideshowActivity : ComponentActivity() {
     internal var controller: SlideshowController? = null
-    private var language: String? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Lang.wrap(base))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        language = app.prefs.language
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // A frame started by Tasker should show photos even if the tablet was dark and locked.
         // The settings stay behind the lock.
@@ -52,7 +50,6 @@ class SlideshowActivity : ComponentActivity() {
             startActivity(Intent(this, SetupActivity::class.java))
             return
         }
-        if (language != app.prefs.language) { recreate(); return }
         controller?.start()
     }
 

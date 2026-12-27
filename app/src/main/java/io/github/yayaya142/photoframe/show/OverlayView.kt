@@ -89,6 +89,7 @@ class OverlayView(context: Context) : FrameLayout(context) {
     private fun put(box: LinearLayout, vertical: Int, end: Boolean, margin: Int) {
         val side = if (end) Gravity.END else Gravity.START
         box.gravity = side
+        for (i in 0 until box.childCount) (box.getChildAt(i) as TextView).gravity = side
         box.layoutParams = LayoutParams(-2, -2, vertical or side).apply { setMargins(margin, margin, margin, margin) }
     }
 
@@ -97,10 +98,12 @@ class OverlayView(context: Context) : FrameLayout(context) {
         if (!::prefs.isInitialized) return
         val now = ZonedDateTime.now()
         val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
+        // On an upright screen the two photos are one above the other, and so are their dates.
+        val separator = if (height > width) "\n" else "  ·  "
         set(time, if (prefs.showClock || nightClock) now.format(DateTimeFormatter.ofPattern(pattern, locale)) else "")
         set(date, if (prefs.showDate || nightClock) now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)) else "")
-        set(taken, if (prefs.showPhotoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString("  ·  ") else "")
-        set(place, if (prefs.showPlace && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString("  ·  ") else "")
+        set(taken, if (prefs.showPhotoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString(separator) else "")
+        set(place, if (prefs.showPlace && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString(separator) else "")
         val clockOn = time.visibility == View.VISIBLE || date.visibility == View.VISIBLE
         val infoOn = taken.visibility == View.VISIBLE || place.visibility == View.VISIBLE
         topShade.visibility = if (clockOn && clockAtTop && !nightClock) VISIBLE else GONE

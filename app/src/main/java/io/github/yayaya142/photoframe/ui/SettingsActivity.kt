@@ -160,8 +160,6 @@ class SettingsActivity : ComponentActivity() {
         kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it },
     )
 
-    private val rtl get() = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-
     private fun info() = kit.section(
         getString(R.string.section_info),
         kit.toggle(getString(R.string.show_clock), null, prefs.showClock) { prefs.showClock = it },
@@ -176,10 +174,10 @@ class SettingsActivity : ComponentActivity() {
         kit.choice(
             getString(R.string.clock_place),
             listOf(
-                ClockPlace.BOTTOM_START to if (rtl) R.string.place_br else R.string.place_bl,
-                ClockPlace.BOTTOM_END to if (rtl) R.string.place_bl else R.string.place_br,
-                ClockPlace.TOP_START to if (rtl) R.string.place_tr else R.string.place_tl,
-                ClockPlace.TOP_END to if (rtl) R.string.place_tl else R.string.place_tr,
+                ClockPlace.BOTTOM_START to R.string.place_bl,
+                ClockPlace.BOTTOM_END to R.string.place_br,
+                ClockPlace.TOP_START to R.string.place_tl,
+                ClockPlace.TOP_END to R.string.place_tr,
             ).map { it.first to getString(it.second) },
             prefs.clockPlace,
         ) { prefs.clockPlace = it },
@@ -253,9 +251,6 @@ class SettingsActivity : ComponentActivity() {
             },
             bootDetail,
             kit.item(getString(R.string.screensaver), kit.detail(getString(R.string.screensaver_text))) { open(Intent(Settings.ACTION_DREAM_SETTINGS)) },
-            kit.choice(getString(R.string.language), listOf("" to getString(R.string.lang_system), "iw" to "עברית", "en" to "English"), prefs.language) {
-                prefs.language = it; recreate()
-            },
         )
     }
 

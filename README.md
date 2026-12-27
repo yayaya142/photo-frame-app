@@ -1,46 +1,44 @@
-<div dir="rtl">
-
 # Photo Frame Slideshow
 
-אפליקציה שהופכת טאבלט אנדרואיד (11 ומעלה) למסגרת תמונות. מגדירים אלבום פעם אחת, ומכאן כל פתיחה מתחילה מיד להציג תמונות בסדר אקראי, גם בלי אינטרנט.
+Turns an Android tablet (11 or newer) into a digital photo frame. Choose an album once, and from then on opening the app starts a shuffled slideshow right away, even without internet.
 
-## התקנה
-1. בדפדפן של הטאבלט פותחים את [הגרסה האחרונה](https://github.com/yayaya142/photo-frame-app/releases/latest) ומורידים את קובץ ה-APK.
-2. פותחים את הקובץ ומאשרים התקנה ממקור לא מוכר.
+No account, no ads, no tracking, no server.
 
-עדכונים: בהגדרות, תחת "אודות", לוחצים על **לבדוק עדכונים**. ההגדרות והתמונות נשמרות.
+## Install
+1. In the tablet's browser, open the [latest release](https://github.com/yayaya142/photo-frame-app/releases/latest) and download the APK.
+2. Open the file and allow installing from an unknown source.
 
-## הגדרה ראשונה
-**אלבום Google Photos** (בלי להתחבר לחשבון):
-1. ב-Google Photos פותחים את האלבום, לוחצים על שיתוף ואז על "יצירת קישור".
-2. מדביקים את הקישור באפליקציה, או משתפים אותו אליה ישירות.
+To update later, tap **Check for updates** at the bottom of the settings. Your settings and saved photos stay.
 
-כל מי שיש לו את הקישור יכול לראות את האלבום. הקישור נשמר רק בטאבלט.
+## First setup
+**Google Photos album** (no sign-in):
+1. In Google Photos, open the album, tap Share and choose "Create link".
+2. Paste the link in the app, or share it straight to the app.
 
-**אלבום מהמכשיר**: מאשרים גישה לתמונות ובוחרים אלבום או תיקייה.
+Anyone who has the link can see the album. The app keeps the link only on the tablet.
 
-## שימוש
-- בפעם הראשונה אנדרואיד מציג הודעה על מסך מלא. לוחצים על "הבנתי" והיא לא חוזרת.
-- החלקה: התמונה הבאה או הקודמת.
-- הקשה: השהיה, הסתרת תמונה והגדרות.
-- שומר מסך: הגדרות ← "שימוש כשומר מסך".
-- הפעלה כשהטאבלט נדלק: הגדרות ← "להפעיל כשהטאבלט נדלק", ואישור של "הצגה מעל אפליקציות אחרות".
+**Album on this tablet:** allow access to photos and choose an album or a folder.
 
-## הפעלה מטאסקר
-פעולה מסוג **App ← Launch App** ובחירה ב-Photo Frame Slideshow. אין צורך בפרמטרים. זה עובד גם כשהאפליקציה סגורה, ברקע או פתוחה בהגדרות.
+## Use
+- The first time, Android shows a "Viewing full screen" message. Tap "Got it" and it will not come back.
+- Swipe for the next or previous photo.
+- Tap for pause, hide this photo, and settings.
+- Screen saver: Settings → "Use as screen saver".
+- Start by itself: Settings → "Start when the tablet turns on", then allow "Display over other apps".
 
-## אם גוגל משנה את הדף
-הסנכרון קורא דף לא רשמי של גוגל, והדף עלול להשתנות. במקרה כזה המצגת ממשיכה מהתמונות השמורות, שום תמונה לא נמחקת, ובהגדרות מופיעה הודעה שהדף השתנה. מה עושים:
-1. בודקים אם יש עדכון לאפליקציה.
-2. אם אין, צריך לתקן קובץ אחד: [`AlbumParser.kt`](app/src/main/java/io/github/yayaya142/photoframe/google/AlbumParser.kt). אפשר לבקש מ-Claude: "גוגל שינתה את דף האלבום, תקן את AlbumParser והוסף בדיקה לפורמט החדש".
-3. עד אז אפשר לעבור לאלבום מהמכשיר.
+## Start from Tasker
+Use the action **App → Launch App** and choose Photo Frame Slideshow. No parameters are needed. It works when the app is closed, in the background, or showing its settings.
 
-## פיתוח
-- בדיקות: `./gradlew testDebugUnitTest`
-- בדיקה מול אלבומים אמיתיים, עם קובץ קישורים שנמצא מחוץ לריפו: `ALBUM_LINKS=/path/links.txt ./gradlew testDebugUnitTest --tests '*LiveAlbumTest'`
-- גרסה חדשה: מעלים את `appVersion` ב-`app/build.gradle.kts`, דוחפים, ואז Actions ← Release ← Run workflow. ‏GitHub Actions בונה, חותם ומפרסם.
-- חתימה: המפתח **לא** נמצא בריפו. הוא נשמר ב-Actions secrets בשם `KEYSTORE_BASE64` ו-`KEYSTORE_PASSWORD`. צריך לשמור ממנו עותק: בלעדיו אי אפשר לעדכן בלי למחוק את האפליקציה.
+## If Google changes the album page
+The app reads Google's public album page, which is not an official interface and may change. If that happens the slideshow continues with the saved photos, nothing is deleted, and the settings say that the page has changed. Then:
+1. Check for an app update.
+2. If there is none, one file needs fixing: [`AlbumParser.kt`](app/src/main/java/io/github/yayaya142/photoframe/google/AlbumParser.kt). You can ask Claude: "Google changed the album page, fix AlbumParser and add a test for the new format".
+3. Until then, you can switch to an album on the tablet.
 
-ההחלטות וההסברים נמצאים ב-[DECISIONS.md](DECISIONS.md). הסמלים בממשק: Material Icons של Google, ברישיון Apache 2.0.
+## Development
+- Tests: `./gradlew testDebugUnitTest`
+- Test against real albums, with a list of links kept outside the repository: `ALBUM_LINKS=/path/links.txt ./gradlew testDebugUnitTest --tests '*LiveAlbumTest'`
+- New version: raise `appVersion` in `app/build.gradle.kts`, push, then Actions → Release → Run workflow. With the signing key in the secrets, GitHub Actions builds, signs and publishes it.
+- Signing: the key is **not** in this repository. It belongs in the Actions secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Keep a copy: without it, updating means uninstalling the app first.
 
-</div>
+Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0.
