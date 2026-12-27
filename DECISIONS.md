@@ -11,7 +11,7 @@
 - **Photos are kept with the app's files, not in its cache:** Android empties caches by itself, and then there would be no slideshow offline.
 - **Albums larger than the storage limit:** a photo that was shown makes room for one that was not. The default is 2 GB, and 400 MB always stay free.
 - **Shuffle:** every photo remembers whether it was shown in this round, so reopening the app continues the round.
-- **Photos added to the album** get priority and appear within a few slides, instead of waiting their turn among thousands.
+- **Photos added to the album** get priority and appear within a few slides, instead of waiting their turn among thousands. When many arrive at once, they are mixed in, about every fourth slide.
 - **Default fit: two together.** A photo without a partner is shown whole on a blurred background. Photos from the same days are paired first. On an upright screen, two wide photos are shown one above the other.
 - **Light cropping:** in "Two together", a photo that misses the screen shape by up to 17% fills it, so 4:3 fills a 16:10 screen. In a pair, up to 34%. "Whole, blurred background" crops nothing.
 - **A photo on a blurred background does not move:** zooming would crop it or show edges. Only the background moves.
@@ -41,7 +41,8 @@
 - **Backup:** nothing goes to cloud backup, because the link is a key to private photos. A direct transfer to a new device includes the settings.
 - **Testing against Google:** no link to the owner's album was provided, so public albums were used. Their links are not stored here.
 - **How often to look for new photos:** every hour by default. For a network folder this reads only names, sizes and dates, about as much as opening the folder on a computer. If more than half of the photos seem to be gone, nothing is removed until a second look confirms it. Android may delay the check while the tablet sleeps; while the slideshow is open it is on time.
-- **Shuffle stays fair:** favorites, memories of this day and new photos are extra turns, and each rests for an hour. All other photos still come up once in every round.
+- **A shuffle that feels random:** pure chance shows five photos of one afternoon in a row and brings a photo back minutes later. So photos of the same days or folder are kept apart, in proportion to how many there are, and nothing returns before half of the album was shown, also when a new round begins. In very large albums, favorites, memories of this day and new photos may return after three hours.
+- **"New photos more often"** means photos taken in the last year, the last weeks a little more. They get up to half of the slides, but at most two in a row, spread evenly instead of all at the start. An album with few or only new photos uses its newest part.
 - **Several transitions or motions** take turns at random, the same transition never twice in a row. At least one is always chosen.
 - **A tap on one of two photos** opens it and also shows the buttons, so the settings stay one tap away. A photo that is left open closes after a minute.
 - **The heart and "hide"** mean the photo that is open large, otherwise all photos on the screen.

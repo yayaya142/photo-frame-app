@@ -43,7 +43,7 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
         LibraryStats(list.count { !it.hidden }, list.count { it.ready }, list.count { it.hidden }, list.sumOf { it.bytes })
     }
 
-    private fun taste() = Taste(prefs.order, prefs.favoritesOften, prefs.onThisDay)
+    private fun taste() = Taste(prefs.order, prefs.favoritesOften, prefs.onThisDay, prefs.intervalSec * 1000L)
 
     /** Begins at the start, as one expects after choosing another order. */
     @Synchronized

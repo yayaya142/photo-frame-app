@@ -195,9 +195,9 @@
     <string name="strength_text">Spread over the time a photo is shown. The small pictures above always exaggerate.</string>
     <string name="order">Order</string>
     <string name="order_shuffle">Shuffle</string>
-    <string name="order_shuffle_text">At random. Every photo gets its turn before any comes back.</string>
+    <string name="order_shuffle_text">A good mix. Every photo gets its turn before any comes back, and photos of the same days are kept apart.</string>
     <string name="order_new">Shuffle, new photos more often</string>
-    <string name="order_new_text">About half of the time, one of the newest.</string>
+    <string name="order_new_text">Photos of the last year come up more often, mixed with older ones. Never many new ones in a row.</string>
     <string name="order_newest">Newest first</string>
     <string name="order_newest_text">By the date the photo was taken, back in time.</string>
     <string name="order_oldest">Oldest first</string>
