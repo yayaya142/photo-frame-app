@@ -303,7 +303,7 @@ class SyncEngine(
                     val copy = PickedPhotos.copy(context, uri, edge)
                     try {
                         val source = PickedPhotos.source
-                        if (prefs.source?.key != source.key) repo.switchTo(source, listOf(copy.photo))
+                        if (prefs.source?.key != source.key) { repo.switchTo(source, listOf(copy.photo)); context.app.networkStore.login = null }
                         else if (repo.get(copy.photo.id) == null) repo.apply(source, listOf(copy.photo.copy(lastShown = ShuffleDeck.JUST_ADDED)), emptyList())
                         if (repo.get(copy.photo.id)?.file == null) copy.file.inputStream().use { repo.store(copy.photo, it, copy.file.length(), Images::isImage) }
                         repo.setHidden(listOf(copy.photo.id), false) // Picked again: it is wanted again.

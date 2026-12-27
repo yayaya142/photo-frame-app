@@ -241,7 +241,9 @@ class LaunchTest : ScreenTestBase() {
             waitFor("copying") { job.isCompleted }
             return kotlinx.coroutines.runBlocking { job.await() }
         }
+        app.networkStore.login = io.github.yayaya142.photoframe.network.NetworkLogin("nas/Photos", "me", "secret")
         assertEquals(3, add(uri(1), uri(2), uri(3)))
+        assertNull("the password leaves with its folder", app.networkStore.login)
         assertEquals(SourceType.PICKED, app.prefs.sourceType)
         assertEquals(3, app.repo.stats().ready)
         // A second round adds, the same photo under another address does not count twice, and a

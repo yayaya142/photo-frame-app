@@ -524,11 +524,11 @@ class SetupActivity : ComponentActivity() {
     }
 
     private fun input(hint: Int, value: String, type: Int, last: Boolean = false) = EditText(this).apply {
+        isSingleLine = true // Before the type: it would uncover a password.
         inputType = type
         typeface = Typeface.DEFAULT // Password fields would use another one.
         setText(value); this.hint = getString(hint); contentDescription = getString(hint)
         setTextColor(kit.color(R.color.text)); setHintTextColor(kit.color(R.color.muted)); textSize = 17f
-        isSingleLine = true
         textDirection = View.TEXT_DIRECTION_LTR
         background = kit.shape(kit.color(R.color.field), 14)
         setPadding(kit.dp(18), kit.dp(14), kit.dp(18), kit.dp(14))

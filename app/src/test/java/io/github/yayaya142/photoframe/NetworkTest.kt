@@ -71,6 +71,8 @@ class NetworkTest : ScreenTestBase() {
         tapText(a.get(), R.string.start_slideshow)
         assertTrue(app.getString(R.string.net_no_password) in texts(a.get()))
         type(R.string.net_password, "wrong")
+        val hidden = find(a.get()) { it is EditText && it.hint == app.getString(R.string.net_password) } as EditText
+        assertEquals("the password is covered on the screen", "\u2022".repeat(5), hidden.transformationMethod.getTransformation("wrong", hidden).toString())
         tapText(a.get(), R.string.start_slideshow)
         waitFor("the refusal") { app.getString(R.string.net_denied) in texts(a.get()) }
         assertNull(app.prefs.source); assertNull(app.networkStore.login)
