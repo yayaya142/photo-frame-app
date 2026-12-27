@@ -147,6 +147,21 @@ class LaunchTest : ScreenTestBase() {
         assertEquals(0, app.repo.dir.list()!!.size)
     }
 
+    @Test fun `another source replaces the photo on the screen at once`() {
+        configure(3)
+        app.prefs.intervalSec = 1800
+        val a = open()
+        waitFor("first photo") { a.get().shown != null }
+        a.pause() // Only covered for a moment, never stopped.
+        val uri = android.net.Uri.parse("content://picker/7")
+        org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { photo(7).inputStream() }
+        val job = app.sync.addPicked(listOf(uri))
+        waitFor("copying") { job.isCompleted }
+        a.resume()
+        waitFor("the chosen photo") { a.get().shown == listOf(app.repo.all().single().id) }
+        a.destroy()
+    }
+
     @Test fun `a failed pick keeps the album that works`() {
         configure(3)
         val broken = android.net.Uri.parse("content://picker/98")

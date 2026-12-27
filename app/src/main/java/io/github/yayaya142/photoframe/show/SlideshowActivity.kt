@@ -53,6 +53,12 @@ class SlideshowActivity : ComponentActivity() {
         controller?.start()
     }
 
+    /** A short visit to another screen may end before this one was stopped, with another album chosen. */
+    override fun onResume() {
+        super.onResume()
+        if (app.prefs.source != null) controller?.start()
+    }
+
     override fun onStop() {
         controller?.stop()
         super.onStop()

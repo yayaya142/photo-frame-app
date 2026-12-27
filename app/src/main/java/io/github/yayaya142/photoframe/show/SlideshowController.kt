@@ -81,6 +81,7 @@ class SlideshowController(
     /** Ids of what was shown, oldest first; [cursor] is what is on the screen now. */
     private val history = ArrayList<List<String>>()
     private var cursor = -1
+    private var shownSource: String? = null
     private var paused = false
     private var night = false
     private var awakeUntil = 0L
@@ -99,6 +100,18 @@ class SlideshowController(
     }
 
     fun start() {
+        val source = prefs.source?.key
+        if (source != shownSource) {
+            // Photos of an album that was replaced must not stay on the screen for another minute.
+            if (shownSource != null) {
+                stop()
+                history.clear()
+                cursor = -1
+                slides.clear()
+                overlay.setPhotos(emptyList())
+            }
+            shownSource = source
+        }
         if (job?.isActive == true) return
         startedAt = SystemClock.uptimeMillis()
         stored = 0
