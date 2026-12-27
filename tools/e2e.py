@@ -55,6 +55,7 @@ def on(screen, seconds=20): return wait(lambda: PKG in top() and screen in top()
 
 def grab(name=None):
     raw = adb("exec-out", "screencap", "-p", binary=True)
+    if not raw: print("Android gave no picture of the screen, on top is", top(), flush=True)
     # Some Android versions give no picture at all of a protected window such as the kiosk's.
     img = Image.open(io.BytesIO(raw)).convert("RGB") if raw else Image.new("RGB", (1280, 800))
     if name: img.resize((img.width // 2, img.height // 2)).save(f"{OUT}/{name}.jpg", quality=85)
@@ -408,6 +409,8 @@ def beside_kiosk(apk):
     looks = []
     for _ in range(12): time.sleep(2.5); looks.append(photos())
     grab("50-kiosk-after-settings")
+    shown = re.findall(rf"Hist #\d+: ActivityRecord\{{\S+ u0 {re.escape(kiosk)}/.*?visible=(\w+)", sh("dumpsys activity activities"), re.S)
+    ok("the dashboard rests behind the photos", "true" not in shown, str(shown))
     ok("and it goes on seeing them", SHOW in top() and all(looks[4:]) and has_photo(), f"{top()} {looks}")
 
     sh("svc power stayon false"); sh("input keyevent 223"); time.sleep(5); dark = "mWakefulness=Awake" not in sh("dumpsys power") and not photos()

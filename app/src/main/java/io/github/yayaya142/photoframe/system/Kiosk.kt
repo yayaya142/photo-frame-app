@@ -73,7 +73,14 @@ class NudgeActivity : Activity() {
         // Without the slideshow in front there is nothing to wait for.
         if (!handBack) return finishAndRemoveTask()
         handBack = false
+        setTranslucent(true)
         startActivity(Intent(this, SlideshowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
+    /** While it waits it covers what is behind, so that the kiosk's dashboard does not go on running there. */
+    override fun onPause() {
+        super.onPause()
+        if (!isFinishing) setTranslucent(false)
     }
 
     companion object {
