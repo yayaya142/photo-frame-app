@@ -387,7 +387,8 @@ def beside_kiosk(apk):
         open(f"{OUT}/kiosk.xml", "w").write(xml); adb("push", f"{OUT}/kiosk.xml", "/data/local/tmp/kiosk.xml", check=True); os.remove(f"{OUT}/kiosk.xml")
         home = f"/data/data/{kiosk}"
         sh(f"mkdir -p {home}/shared_prefs; cp /data/local/tmp/kiosk.xml {home}/shared_prefs/kiosk.xml; chown -R $(stat -c %u:%g {home}) {home}/shared_prefs; chmod 771 {home}/shared_prefs; chmod 660 {home}/shared_prefs/kiosk.xml; {label(home)}")
-        sh("input keyevent 3"); time.sleep(2)
+        # The kiosk confirms no app while the lock screen is there, and the emulator starts with one.
+        sh("wm dismiss-keyguard"); sh("input keyevent 3"); time.sleep(2)
         sh(f"am start -n {kiosk}/.MainActivity")
 
     def said(): return re.findall(r"(\d\d:\d\d:\d\d)\.\d+  ([^&<]+)", sh(f"cat /data/data/{kiosk}/shared_prefs/safe_events.xml"))
@@ -409,8 +410,11 @@ def beside_kiosk(apk):
     looks = []
     for _ in range(12): time.sleep(2.5); looks.append(photos())
     grab("50-kiosk-after-settings")
-    shown = re.findall(rf"Hist #\d+: ActivityRecord\{{\S+ u0 {re.escape(kiosk)}/.*?visible=(\w+)", sh("dumpsys activity activities"), re.S)
-    ok("the dashboard rests behind the photos", "true" not in shown, str(shown))
+    def dashboard():
+        parts = re.split(r"\* Hist +#\d+: ", sh("dumpsys activity activities"))
+        return [m.group(1) for p in parts if re.match(rf"ActivityRecord\{{\S+ u0 {re.escape(kiosk)}/", p) and (m := re.search(r"\bstate=(\w+)", p))]
+    resting = wait(lambda: (d := dashboard()) and all(x in ("STOPPED", "STOPPING", "DESTROYED") for x in d), 15, 1)
+    ok("the dashboard rests behind the photos", resting, str(dashboard()))
     ok("and it goes on seeing them", SHOW in top() and all(looks[4:]) and has_photo(), f"{top()} {looks}")
 
     sh("svc power stayon false"); sh("input keyevent 223"); time.sleep(5); dark = "mWakefulness=Awake" not in sh("dumpsys power") and not photos()
