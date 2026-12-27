@@ -1,0 +1,12 @@
+API 30
+PASS shared storage 
+PASS without a source it opens the setup 
+PASS device albums 
+PASS permission dialog 
+PASS choosing the album 
+PASS goes straight to the slideshow 
+PASS the same process ran all the time 4040, 4040
+PASS a photo at every look 90 of 90
+PASS photos keep changing 86 different pictures
+PASS memory does not grow 46 MB in the first minutes, 50 MB at the end, highest 54 MB
+PASS no crashes 
