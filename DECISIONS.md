@@ -34,7 +34,7 @@
 - **Picked photos are copied** in screen size, because access to a picked photo does not last. They are never removed to save space, since they cannot be fetched again. The same photo picked twice is kept once.
 - **Videos:** not shown, but counted, to know that the whole album was read.
 - **Hiding a photo** was added because otherwise the only way to get rid of one is to delete it from the album.
-- **Screen protection:** the clock and photo details glide a little every minute, fade softly with every new photo, and change corner every hour unless that is turned off.
+- **Screen protection:** the clock and photo details glide a little every minute and fade softly with every new photo. Changing corner every hour is optional and off by default.
 - **Night:** dim photos, a faint clock or a black screen. The app does not switch the screen off; Tasker can.
 - **Start after turning on:** only with "Display over other apps", which Android requires for opening from the background.
 - **Dark or locked screen:** opening the app turns the screen on and shows the slideshow above the lock screen, so that Tasker can start it. The settings stay behind the lock.

@@ -255,7 +255,7 @@
     <string name="size_large">Large</string>
     <string name="clock_place">Clock position</string>
     <string name="clock_wanders">Change corner every hour</string>
-    <string name="clock_wanders_text">Protects the screen. Turn off to keep the clock in the corner you chose.</string>
+    <string name="clock_wanders_text">Extra protection for the screen. The clock visits all four corners.</string>
     <string name="place_bl">Bottom left</string>
     <string name="place_br">Bottom right</string>
     <string name="place_tl">Top left</string>
