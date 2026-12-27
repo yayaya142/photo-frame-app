@@ -284,10 +284,12 @@ def use_family():
 
 def picked():
     """Photos chosen by hand: handed over by another app, and with Android's own photo picker."""
-    ids = re.findall(r"_id=(\d+)", sh("content query --uri content://media/external/images/media --projection _id"))
+    # A wide one: an upright photo on its dark blurred background would not count as "a photo is shown".
+    ids = [i for i, w, h in re.findall(r"_id=(\d+), width=(\d+), height=(\d+)", sh("content query --uri content://media/external/images/media --projection _id:width:height")) if int(w) > int(h)]
     sh(f"am start -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM content://media/external/images/media/{ids[0]} --grant-read-uri-permission -n {PKG}/.ui.{SETUP}")
     wait(lambda: SHOW not in top(), 10, .3)
-    ok("a shared photo starts its own slideshow", on(SHOW, 30) and wait(has_photo, 20))
+    came = on(SHOW, 30); shown = wait(has_photo, 20); grab("13-shared")
+    ok("a shared photo starts its own slideshow", came and shown, f"slideshow {bool(came)}, photo {bool(shown)}")
     global painted
     painted = True
     open_settings(); time.sleep(2); grab("13-picked")
@@ -298,13 +300,16 @@ def picked():
         def tap(n):
             x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}"); time.sleep(1)
         if len(thumbs()) < 3: tap_text("Family", "Photos", seconds=5); time.sleep(3)
-        for n in thumbs()[:3]: tap(n)
+        if len(thumbs()) >= 3:
+            for n in thumbs()[:3]: tap(n)
+        else:  # The picker of Android 16 does not describe its photos.
+            for x in (320, 535, 746): sh(f"input tap {x} 604"); time.sleep(1)
         grab("15-picker-chosen")
         done = [n for n in nodes() if re.match(r"(Add|Done|Select)\b", n.get("text", ""))]
         if done: tap(done[-1])
         came = on(SHOW, 40); shown = wait(has_photo, 20); open_settings(); time.sleep(2)
         line = [t for t in texts() if " photos ·" in t]
-        ok("photos from Android's picker are added", came and shown and line and int(line[0].split()[0]) > 1, str(line))
+        ok("photos from Android's picker are added", came and shown and line and int(line[0].split()[0]) > 1, str(line) if line else str(texts()[:12]))
     sh("cmd connectivity airplane-mode enable"); sh(f"am force-stop {PKG}"); launch()
     ok("chosen photos stay without a network", wait(has_photo, 25) and SHOW in top())
     sh("cmd connectivity airplane-mode disable")

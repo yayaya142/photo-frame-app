@@ -199,12 +199,12 @@ class SetupActivity : ComponentActivity() {
         val first = app.prefs.source == null
         val content = kit.column {
             if (first) {
-                addView(kit.heading(getString(R.string.welcome_title), 44f))
-                addView(kit.text(getString(R.string.welcome_text), 17f, R.color.muted).apply { setPadding(0, kit.dp(14), 0, kit.dp(30)) })
+                addView(kit.heading(getString(R.string.welcome_title), 38f))
+                addView(kit.text(getString(R.string.welcome_text), 17f, R.color.muted).apply { setPadding(0, kit.dp(8), 0, kit.dp(20)) })
             } else addView(header(getString(R.string.change_title)))
             addView(option(R.drawable.ic_cloud, R.string.picked_title, R.string.picked_text) { show(Step.PICK) })
-            addView(option(R.drawable.ic_link, R.string.google_title, R.string.google_text) { show(Step.LINK) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(14) })
-            addView(option(R.drawable.ic_device, R.string.device_title, R.string.device_text) { show(Step.DEVICE) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(14) })
+            addView(option(R.drawable.ic_link, R.string.google_title, R.string.google_text) { show(Step.LINK) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
+            addView(option(R.drawable.ic_device, R.string.device_title, R.string.device_text) { show(Step.DEVICE) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) })
         }
         setPage(content, centered = kit.wide)
     }
@@ -221,7 +221,7 @@ class SetupActivity : ComponentActivity() {
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(18) },
         )
         background = kit.pressable(kit.color(R.color.card), 18)
-        setPadding(kit.dp(20), kit.dp(22), kit.dp(20), kit.dp(22))
+        setPadding(kit.dp(18), kit.dp(14), kit.dp(18), kit.dp(14))
         isFocusable = true
         setOnClickListener { onClick() }
     }
