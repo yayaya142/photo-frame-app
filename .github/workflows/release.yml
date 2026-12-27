@@ -1,45 +1,73 @@
 name: Release
 # Actions > Release > Run workflow. Publishes the version written in app/build.gradle.kts.
+# Building, testing and signing are separate machines: no build tool or library ever runs where the
+# signing key or the right to publish is.
 on:
   workflow_dispatch:
-permissions: { contents: write }
+permissions: { contents: read }
 
 jobs:
-  release:
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew --no-build-cache testDebugUnitTest lintRelease
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs: { sha256: "${{ steps.apk.outputs.sha256 }}" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew --no-build-cache assembleRelease
+      - id: apk
+        run: echo "sha256=$(sha256sum app/build/outputs/apk/release/app-release-unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: unsigned, path: app/build/outputs/apk/release/app-release-unsigned.apk, retention-days: 7 }
+
+  publish:
+    needs: [test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: write }
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
-      - uses: actions/checkout@v4
-      - name: Read the version
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: unsigned }
+      - name: Read the version and check the file
+        env: { BUILT: "${{ needs.build.outputs.sha256 }}" }
         run: |
-          VERSION=$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app/build.gradle.kts)
+          echo "$BUILT  app-release-unsigned.apk" | sha256sum -c
+          VERSION=$(sed -n 's/^val appVersion = "\([0-9.]*\)"/\1/p' app/build.gradle.kts)
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             echo "::error::v$VERSION was already released. Raise appVersion first."; exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 21 }
-      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
-      - name: Test and build from scratch
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" > /dev/null
+      - name: Sign and publish; only a draft while the signing key is missing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
-            export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
-          fi
-          ./gradlew --no-build-cache testDebugUnitTest assembleRelease
-          rm -f "$RUNNER_TEMP/release.p12"
-      - name: Publish; only a draft while the signing key is missing
-        run: |
-          cd app/build/outputs/apk/release
           TITLE="Photo Frame Slideshow $VERSION"
-          if [ -f app-release.apk ]; then
+          if [ -n "$KEYSTORE_BASE64" ]; then
             APK="photo-frame-slideshow-$VERSION.apk"
-            mv app-release.apk "$APK"
-            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | tee certs.txt
+            SIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+            trap 'rm -f "$RUNNER_TEMP/release.p12"' EXIT
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            "$SIGNER" sign --ks "$RUNNER_TEMP/release.p12" --ks-key-alias photoframe --ks-pass env:KEYSTORE_PASSWORD --out "$APK" app-release-unsigned.apk
+            "$SIGNER" verify --print-certs "$APK" | tee certs.txt
             # Another key would force everyone to uninstall before updating.
             grep -q 74af01afe24da2bb9c8353b6e9c6f90e3ae8ef203e7e701847c089f1392ef70a certs.txt
             gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes

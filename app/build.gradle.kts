@@ -1,11 +1,24 @@
 plugins { alias(libs.plugins.android.application) }
 
 // The single place where the version lives. Tag a release as v<appVersion>.
-val appVersion = "1.0.2"
+val appVersion = "1.1.0"
 val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
 
 // The signing key is never in the repository; it arrives through the environment.
 val keystorePath: String? = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() && file(it).exists() }
+
+/** Android itself, for the unit tests. */
+val testAndroidJars = listOf("16-robolectric-13921718-2-i7", "13-robolectric-9030017-i7", "11-robolectric-6757853-i7").map { version ->
+    // One configuration each, because Gradle keeps only the newest version within one.
+    configurations.create("testAndroid" + version.substringBefore('-')) {
+        isTransitive = false
+        dependencies.add(project.dependencies.create("org.robolectric:android-all-instrumented:$version"))
+    }
+}
+val testAndroid = tasks.register<Sync>("testAndroid") {
+    from(testAndroidJars)
+    into(layout.buildDirectory.dir("test-android"))
+}
 
 android {
     namespace = "io.github.yayaya142.photoframe"
@@ -50,6 +63,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // Robolectric would fetch these by itself, past Gradle's verification.
+            it.dependsOn(testAndroid)
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", testAndroid.get().destinationDir.path)
             it.testLogging { events("failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
         }
     }
@@ -61,6 +78,7 @@ dependencies {
     implementation(libs.work)
     implementation(libs.coroutines)
     implementation(libs.exif)
+    implementation(libs.zxing)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)

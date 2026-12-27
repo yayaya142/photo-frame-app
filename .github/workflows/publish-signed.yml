@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     env: { GH_TOKEN: "${{ github.token }}", V: "${{ inputs.version }}", GH_REPO: "${{ github.repository }}" }
     steps:
-      - uses: actions/checkout@v4
-        with: { ref: signed-apk }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: signed-apk, persist-credentials: false }
       - name: Same content, right key
         run: |
           APK="photo-frame-slideshow-$V.apk"

@@ -4,7 +4,14 @@ import android.app.Application
 import android.content.Context
 import io.github.yayaya142.photoframe.data.PhotoRepository
 import io.github.yayaya142.photoframe.data.Prefs
+import io.github.yayaya142.photoframe.data.SourceType
+import io.github.yayaya142.photoframe.google.AccountClient
+import io.github.yayaya142.photoframe.google.AccountStore
 import io.github.yayaya142.photoframe.google.AlbumClient
+import io.github.yayaya142.photoframe.google.JsonHttp
+import io.github.yayaya142.photoframe.google.KeystoreVault
+import io.github.yayaya142.photoframe.google.PlainJsonHttp
+import io.github.yayaya142.photoframe.google.Vault
 import io.github.yayaya142.photoframe.sync.HttpDownload
 import io.github.yayaya142.photoframe.sync.PhotoDownload
 import io.github.yayaya142.photoframe.sync.SyncEngine
@@ -18,11 +25,15 @@ class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs by lazy { Prefs(this) }
     val repo by lazy { PhotoRepository(this, prefs) }
-    val sync by lazy { SyncEngine(this, prefs, repo, scope, albumClient, photoDownload) }
+    val accountStore by lazy { AccountStore(this, vault) }
+    val account by lazy { AccountClient(accountStore, accountHttp) }
+    val sync by lazy { SyncEngine(this, prefs, repo, scope, albumClient, photoDownload, account = { account }) }
 
     /** Replaced by tests before the first use of [sync], so they never touch the network. */
     internal var albumClient = AlbumClient()
-    internal var photoDownload: PhotoDownload = HttpDownload
+    internal var vault: Vault = KeystoreVault
+    internal var accountHttp: JsonHttp = PlainJsonHttp
+    internal var photoDownload: PhotoDownload = HttpDownload { if (prefs.sourceType == SourceType.ACCOUNT) account.token() else null }
 
     /** Colors of the screens, from the photo that was shown last. */
     @Volatile var ambience: Ambience? = null

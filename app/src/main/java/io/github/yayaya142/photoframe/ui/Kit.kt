@@ -468,6 +468,9 @@ fun message(context: Context, error: String): String = context.getString(
         SyncError.BIG_REMOVAL -> R.string.err_big_removal
         SyncError.PERMISSION -> R.string.err_permission
         SyncError.STORAGE -> R.string.err_storage
+        SyncError.SIGN_IN -> R.string.err_sign_in
+        SyncError.NOT_APPROVED -> R.string.err_not_approved
+        SyncError.NO_ALBUMS -> R.string.err_no_albums
         SyncError.UNKNOWN, null -> R.string.err_unknown
     },
 )

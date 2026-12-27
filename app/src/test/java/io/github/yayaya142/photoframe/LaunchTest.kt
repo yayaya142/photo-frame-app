@@ -121,6 +121,86 @@ class LaunchTest : ScreenTestBase() {
         s.destroy()
     }
 
+    private val clientFile = """{"installed":{"client_id":"1-x.apps.googleusercontent.com","client_secret":"s"}}"""
+
+    @Test fun `signing in once and choosing albums keeps them up to date`() {
+        assertFalse(app.account.useClientFile("not it"))
+        assertTrue(app.account.useClientFile(clientFile))
+        val a = Robolectric.buildActivity(SetupActivity::class.java).setup().visible()
+        tapText(a.get(), R.string.picked_title)
+        tapText(a.get(), R.string.account_offer)
+        tapText(a.get(), R.string.account_sign_in)
+        waitFor("the code") { "ABCD-EFGH" in texts(a.get()) }
+        val request = org.json.JSONObject(google.state).getString("requestId")
+        google.signedIn = true
+        waitFor("the albums page") { app.getString(R.string.account_choose) in texts(a.get()) }
+        assertTrue("the same frame that the code announced", google.calls.any { it.endsWith("v1/devices?requestId=$request") })
+        google.chosen = true
+        waitFor("connection") { a.get().isFinishing }
+        assertEquals(SourceType.ACCOUNT, app.prefs.sourceType)
+        assertEquals("Album a, Album b", app.prefs.source!!.title)
+        // Two albums share two photos, and one item is a video.
+        assertEquals(7, app.repo.stats().total)
+        waitFor("downloads") { app.repo.stats().ready == 7 }
+
+        fun sync() = kotlinx.coroutines.runBlocking { app.sync.sync() }
+        google.albums = linkedMapOf("a" to listOf(0, 1, 2, 9), "b" to listOf(3))
+        assertEquals(null, sync())
+        assertEquals(setOf("photo0", "photo1", "photo2", "photo3", "photo9"), app.repo.all().map { it.id }.toSet())
+        assertEquals(5, app.repo.stats().ready)
+        // Nothing that goes wrong at Google costs a photo.
+        google.albums = linkedMapOf("a" to listOf(0, 1, 2, 9), "b" to listOf(3)); google.failPage = google.lists + 2
+        assertEquals("PARTIAL", sync()!!.name)
+        google.chosen = false; assertEquals("NO_ALBUMS", sync()!!.name)
+        google.approved = false; assertEquals("NOT_APPROVED", sync()!!.name)
+        google.revoked = true; app.accountStore.accessUntil = 0; assertEquals("SIGN_IN", sync()!!.name)
+        assertEquals(5, app.repo.stats().ready)
+        // A large album is read less often than a small one.
+        app.accountStore.lastListRequests = 100
+        assertFalse(app.sync.isDue(0))
+        assertTrue("tokens stay out of the settings", app.prefs.raw.all.values.none { "refresh" in it.toString() || "token" in it.toString() })
+        val file = app.getSharedPreferences("google_account", 0)
+        assertTrue("tokens are encrypted", file.getString("refresh", "")!!.startsWith("locked:"))
+        a.destroy()
+    }
+
+    @Test fun `disconnecting withdraws the permission at Google`() {
+        app.account.useClientFile(clientFile)
+        app.accountStore.refreshToken = "refresh"; app.accountStore.deviceId = "frame1"
+        app.account.disconnect()
+        assertTrue(google.calls.any { it.startsWith("DELETE") && it.endsWith("v1/devices/frame1") })
+        assertTrue(google.calls.any { it.endsWith("/revoke") })
+        assertFalse(app.accountStore.signedIn)
+        assertTrue(app.accountStore.hasClient)
+    }
+
+    @Test fun `a lost answer does not leave a second frame behind`() {
+        app.account.useClientFile(clientFile)
+        app.accountStore.refreshToken = "refresh"; app.accountStore.requestId = "first"; google.duplicate = true
+        assertEquals("frame1", app.account.device("Frame").id)
+        assertTrue(google.calls.any { it.startsWith("DELETE") && it.endsWith("v1/devices/first") })
+    }
+
+    @Test fun `a project Google has not approved is explained`() {
+        app.account.useClientFile(clientFile)
+        google.signedIn = true; google.approved = false
+        val a = Robolectric.buildActivity(SetupActivity::class.java).setup().visible()
+        tapText(a.get(), R.string.picked_title)
+        tapText(a.get(), R.string.account_offer)
+        tapText(a.get(), R.string.account_sign_in)
+        waitFor("explanation") { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == app.getString(R.string.err_not_approved) }
+        assertNull(app.prefs.source)
+        a.destroy()
+    }
+
+    @Test fun `a frame removed in Google Photos is made again`() {
+        app.account.useClientFile(clientFile)
+        app.accountStore.refreshToken = "refresh"; app.accountStore.deviceId = "old"
+        google.chosen = true; google.deviceGone = true
+        assertEquals("frame1", app.account.device("Frame").id)
+        assertEquals("frame1", app.accountStore.deviceId)
+    }
+
     /** Every choice in the settings, also after the tablet was turned with the settings open. */
     @Test fun `every option in the settings can be chosen`() {
         configure()

@@ -7,7 +7,7 @@ import io.github.yayaya142.photoframe.google.AlbumSnapshot
 import io.github.yayaya142.photoframe.google.RemotePhoto
 
 /** What the last sync ran into. The slideshow never shows these; the settings do. */
-enum class SyncError { OFFLINE, UNAVAILABLE, FORMAT, PARTIAL, EMPTY, BIG_REMOVAL, PERMISSION, STORAGE, UNKNOWN }
+enum class SyncError { OFFLINE, UNAVAILABLE, FORMAT, PARTIAL, EMPTY, BIG_REMOVAL, PERMISSION, STORAGE, SIGN_IN, NOT_APPROVED, NO_ALBUMS, UNKNOWN }
 
 data class SyncPlan(
     val upserts: List<Photo>,

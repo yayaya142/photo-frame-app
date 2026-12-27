@@ -41,6 +41,7 @@ import io.github.yayaya142.photoframe.data.Look
 import io.github.yayaya142.photoframe.data.Source
 import io.github.yayaya142.photoframe.data.SourceType
 import io.github.yayaya142.photoframe.data.Transition
+import io.github.yayaya142.photoframe.google.AccountException
 import io.github.yayaya142.photoframe.google.AlbumLink
 import io.github.yayaya142.photoframe.local.DeviceAlbum
 import io.github.yayaya142.photoframe.local.LocalAlbums
@@ -59,7 +60,7 @@ import kotlinx.coroutines.withContext
 
 /** Choosing where the photos come from: on the first run, from the settings, or by sharing a link. */
 class SetupActivity : ComponentActivity() {
-    private enum class Step { HOME, PICK, LINK, DEVICE }
+    private enum class Step { HOME, PICK, ACCOUNT, LINK, DEVICE }
 
     private lateinit var kit: Kit
     private lateinit var root: FrameLayout
@@ -104,6 +105,7 @@ class SetupActivity : ComponentActivity() {
             savedInstanceState != null -> show(step)
             intent.isShare() -> useShared(intent)
             intent.getBooleanExtra(ADD, false) -> { show(Step.PICK); openPicker() }
+            intent.getBooleanExtra(ACCOUNT, false) -> show(Step.ACCOUNT)
             else -> show(step)
         }
     }
@@ -139,6 +141,8 @@ class SetupActivity : ComponentActivity() {
     private fun goBack() {
         work?.cancel()
         when {
+            step == Step.ACCOUNT && intent.getBooleanExtra(ACCOUNT, false) -> finish()
+            step == Step.ACCOUNT -> show(Step.PICK)
             step != Step.HOME -> show(Step.HOME)
             // Without a source there is nothing behind this screen.
             app.prefs.source == null -> finishAffinity()
@@ -148,7 +152,7 @@ class SetupActivity : ComponentActivity() {
 
     private fun show(next: Step) {
         step = next
-        when (next) { Step.HOME -> showHome(); Step.PICK -> showPick(); Step.LINK -> showLink(); Step.DEVICE -> showDevice() }
+        when (next) { Step.HOME -> showHome(); Step.PICK -> showPick(); Step.ACCOUNT -> showAccount(); Step.LINK -> showLink(); Step.DEVICE -> showDevice() }
     }
 
     // ---- The picture at the side ----
@@ -247,6 +251,10 @@ class SetupActivity : ComponentActivity() {
                 kit.button(resources.getQuantityString(R.plurals.picked_clear, before, before), primary = false) { askToClear() },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) },
             )
+            addView(
+                kit.button(getString(R.string.account_offer), primary = false) { show(Step.ACCOUNT) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) },
+            )
             addView(kit.detail(getString(R.string.picked_privacy)).apply { setPadding(kit.dp(4), kit.dp(16), kit.dp(4), 0) })
         }, centered = kit.wide)
     }
@@ -301,6 +309,127 @@ class SetupActivity : ComponentActivity() {
             }
         }
     }
+
+    // ---- Albums of the user's own account, kept up to date ----
+
+    private val pickClientFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            // Such a file is under a kilobyte; anything large is something else.
+            val text = runCatching { contentResolver.openInputStream(uri)!!.bufferedReader().use { r -> CharArray(20_000).let { String(it, 0, maxOf(0, r.read(it))) } } }.getOrDefault("")
+            if (!runCatching { app.account.useClientFile(text) }.getOrDefault(false)) toast(getString(R.string.account_bad_file))
+            show(Step.ACCOUNT)
+        }
+    }
+
+    private fun showAccount() {
+        val store = app.accountStore
+        val below = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) }
+        setPage(kit.column(header(getString(R.string.account_title))) {
+            addView(kit.text(getString(R.string.account_text), 16f, R.color.muted).apply { setPadding(0, 0, 0, kit.dp(14)) })
+            when {
+                !store.hasClient -> {
+                    addView(kit.column(stepLine(1, R.string.account_step1), stepLine(2, R.string.account_step2), stepLine(3, R.string.account_step3)).apply { setPadding(0, 0, 0, kit.dp(14)) })
+                    addView(kit.button(getString(R.string.account_file)) { launchOrSay { pickClientFile.launch(arrayOf("*/*")) } })
+                    addView(kit.button(getString(R.string.account_guide), primary = false) { openInBrowser(GUIDE) }, below)
+                }
+                !store.signedIn -> {
+                    addView(kit.button(getString(R.string.account_sign_in)) { signIn() })
+                    addView(kit.button(getString(R.string.account_other_file), primary = false) { launchOrSay { pickClientFile.launch(arrayOf("*/*")) } }, below)
+                }
+                else -> {
+                    addView(kit.button(getString(R.string.account_albums)) { chooseAlbums() })
+                    addView(kit.button(getString(R.string.account_sign_out), primary = false) { askToDisconnect() }, below)
+                }
+            }
+        }, centered = kit.wide)
+    }
+
+    private fun askToDisconnect() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.account_sign_out_ask)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.account_sign_out) { _, _ ->
+                showProgress(getString(R.string.account_connecting))
+                accountWork { withContext(Dispatchers.IO) { app.account.disconnect() }; show(Step.ACCOUNT) }
+            }
+            .show()
+    }
+
+    /** Runs a step of the sign-in; whatever goes wrong is explained and leads back to the start of it. */
+    private fun accountWork(block: suspend () -> Unit) {
+        work?.cancel()
+        work = lifecycleScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(Step.ACCOUNT)
+                toast(getString(when ((e as? AccountException)?.reason) {
+                    AccountException.Reason.NOT_APPROVED -> R.string.err_not_approved
+                    AccountException.Reason.SIGN_IN_AGAIN -> R.string.err_sign_in
+                    AccountException.Reason.DENIED -> R.string.account_denied
+                    AccountException.Reason.TIMED_OUT -> R.string.account_timed_out
+                    AccountException.Reason.WRONG_CLIENT -> R.string.account_wrong_client
+                    AccountException.Reason.NO_ALBUMS -> R.string.err_no_albums
+                    null -> R.string.connect_offline
+                }))
+            }
+        }
+    }
+
+    private fun signIn() {
+        showProgress(getString(R.string.account_connecting))
+        accountWork {
+            val code = withContext(Dispatchers.IO) { app.account.startSignIn(getString(R.string.app_name)) }
+            showOnPhone(R.string.account_scan, code.address, code.code)
+            withContext(Dispatchers.IO) { app.account.awaitSignIn(code) }
+            letChoose()
+        }
+    }
+
+    private fun chooseAlbums() {
+        showProgress(getString(R.string.account_connecting))
+        accountWork { letChoose() }
+    }
+
+    private suspend fun letChoose() {
+        val name = getString(R.string.app_name)
+        val device = withContext(Dispatchers.IO) { app.account.device(name) }
+        if (device.ready) { // Chosen before: the user says when the changes are done.
+            showOnPhone(R.string.account_choose, device.settingsUri, null) { connect(Source(SourceType.ACCOUNT, device.id, "")) }
+            return
+        }
+        showOnPhone(R.string.account_choose, device.settingsUri, null)
+        withContext(Dispatchers.IO) { app.account.awaitAlbums(name) }
+        connect(Source(SourceType.ACCOUNT, device.id, ""))
+    }
+
+    /** An address to open on the phone, where the user is signed in to Google, or right here. */
+    private fun showOnPhone(title: Int, address: String, code: String?, onDone: (() -> Unit)? = null) {
+        val text = kit.column(kit.heading(getString(title), 28f)) {
+            if (code != null) {
+                addView(kit.text(getString(R.string.account_code, address.removePrefix("https://")), 16f, R.color.muted).apply { setPadding(0, kit.dp(10), 0, 0) })
+                addView(kit.heading(code, 40f).apply { setPadding(0, kit.dp(10), 0, 0); letterSpacing = .08f; setTextIsSelectable(true) })
+            } else addView(kit.text(getString(R.string.account_choose_text), 16f, R.color.muted).apply { setPadding(0, kit.dp(10), 0, 0) })
+            if (onDone != null) addView(kit.button(getString(R.string.start_slideshow)) { onDone() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(20) })
+            addView(kit.button(getString(R.string.account_here), primary = false) { openInBrowser(address) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(if (onDone != null) 10 else 20) })
+            if (onDone == null) addView(kit.detail(getString(R.string.account_waiting)).apply { setPadding(kit.dp(2), kit.dp(14), 0, 0) })
+        }
+        val picture = ImageView(this).apply {
+            setImageBitmap(QrCode.of(address, kit.dp(240)))
+            contentDescription = getString(R.string.account_qr)
+            background = kit.shape(Color.WHITE, 18)
+            setPadding(kit.dp(14), kit.dp(14), kit.dp(14), kit.dp(14))
+        }
+        val size = LinearLayout.LayoutParams(kit.dp(268), kit.dp(268))
+        setPage(kit.column(header(getString(R.string.account_title))) {
+            if (kit.wide) addView(kit.row(picture) { addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(36) }) }.also { picture.layoutParams = size })
+            else { addView(picture, size); addView(text, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(26) }) }
+        }, centered = kit.wide, maxWidth = 760, picture = false)
+    }
+
+    private fun openInBrowser(address: String) = launchOrSay { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) }
 
     // ---- Google Photos ----
 
@@ -497,6 +626,9 @@ class SetupActivity : ComponentActivity() {
             SyncError.FORMAT -> R.string.connect_format
             SyncError.EMPTY -> R.string.waiting_nothing
             SyncError.PERMISSION -> R.string.err_permission
+            SyncError.SIGN_IN -> R.string.err_sign_in
+            SyncError.NOT_APPROVED -> R.string.err_not_approved
+            SyncError.NO_ALBUMS -> R.string.err_no_albums
             else -> R.string.connect_failed
         },
     )
@@ -510,7 +642,10 @@ class SetupActivity : ComponentActivity() {
     companion object {
         /** Asks right away for more photos. */
         const val ADD = "add"
+        /** Opens the page of the connected Google account. */
+        const val ACCOUNT = "account"
         /** With this many copied photos the slideshow can begin. */
         private const val ENOUGH = 3
+        private const val GUIDE = "https://github.com/yayaya142/photo-frame-app/blob/main/docs/google-account.md"
     }
 }

@@ -28,7 +28,7 @@ class LiveAlbumTest {
             println("album $i: photos ${album.photos.size}, videos ${album.videoCount}, items ${album.itemCount}, reported ${album.reportedCount}, complete ${album.complete}, titled ${album.title != null}")
             assertTrue(album.complete)
             assertEquals(album.reportedCount, album.itemCount)
-            for (p in album.photos.shuffled().take(3)) HttpDownload.open("${p.url}=w1920-h1920") { length, input ->
+            for (p in album.photos.shuffled().take(3)) HttpDownload().open("${p.url}=w1920-h1920") { length, input ->
                 val f = File(app.cacheDir, "p").apply { outputStream().use { input.copyTo(it) } }
                 assertTrue(length < 0 || length == f.length())
                 assertTrue(Images.isImage(f))

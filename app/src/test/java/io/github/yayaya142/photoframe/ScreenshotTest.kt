@@ -37,6 +37,16 @@ class ScreenshotTest : ScreenTestBase() {
         repeat(60) { pass(50); Thread.sleep(5) }; save("setup-home-$v", a.get())
         tapText(a.get(), R.string.picked_title)
         pass(500); save("setup-pick-$v", a.get())
+        tapText(a.get(), R.string.account_offer)
+        pass(500); save("setup-account-$v", a.get())
+        app.account.useClientFile("""{"installed":{"client_id":"1-x.apps.googleusercontent.com"}}""")
+        a.get().onBackPressedDispatcher.onBackPressed()
+        tapText(a.get(), R.string.account_offer)
+        tapText(a.get(), R.string.account_sign_in)
+        waitFor("code") { "ABCD-EFGH" in texts(a.get()) }
+        pass(500); save("setup-signin-$v", a.get())
+        a.get().onBackPressedDispatcher.onBackPressed()
+        app.accountStore.clientId = ""
         a.get().onBackPressedDispatcher.onBackPressed()
         tapText(a.get(), R.string.google_title)
         pass(500); save("setup-link-$v", a.get())

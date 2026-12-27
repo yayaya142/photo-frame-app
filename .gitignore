@@ -10,3 +10,5 @@ local.properties
 *.p12
 *.b64
 keys/
+client_secret*.json
+client.json

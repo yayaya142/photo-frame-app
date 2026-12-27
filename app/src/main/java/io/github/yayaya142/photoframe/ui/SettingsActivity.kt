@@ -181,19 +181,20 @@ class SettingsActivity : ComponentActivity() {
                 getString(when (now.type) {
                     SourceType.GOOGLE -> R.string.google_title
                     SourceType.FOLDER -> R.string.folder
+                    SourceType.ACCOUNT -> R.string.picked_title
                     SourceType.PICKED -> R.string.picked_source
                     else -> R.string.all_photos
                 })
             })
             val s = app.repo.stats()
             counts.update(when (now.type) {
-                SourceType.GOOGLE -> getString(R.string.photos_saved, s.ready, s.total, size(s.bytes))
+                SourceType.GOOGLE, SourceType.ACCOUNT -> getString(R.string.photos_saved, s.ready, s.total, size(s.bytes))
                 SourceType.PICKED -> resources.getQuantityString(R.plurals.photos_size, s.total, s.total, size(s.bytes))
                 else -> resources.getQuantityString(R.plurals.photos_count, s.total, s.total)
             })
             meter.value = if (s.total == 0) 0f else s.ready.toFloat() / s.total
             // Only of interest while photos are missing.
-            meter.visibility = if (now.type == SourceType.GOOGLE && s.ready < s.total) View.VISIBLE else View.GONE
+            meter.visibility = if (now.type.synced && s.ready < s.total) View.VISIBLE else View.GONE
             val state = app.sync.state.value
             syncButton.isEnabled = state is SyncState.Idle
             syncButton.alpha = if (syncButton.isEnabled) 1f else .5f
@@ -216,7 +217,12 @@ class SettingsActivity : ComponentActivity() {
                 addView(syncButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(10) })
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(18) }
             },
-        )
+        ).apply {
+            if (source.type == SourceType.ACCOUNT) addView(
+                kit.button(getString(R.string.account_manage), primary = false) { startActivity(Intent(context, SetupActivity::class.java).putExtra(SetupActivity.ACCOUNT, true)) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) },
+            )
+        }
     }
 
     private fun lastSync(): String = if (prefs.lastSyncOk == 0L) getString(R.string.never_synced) else getString(
@@ -357,7 +363,7 @@ class SettingsActivity : ComponentActivity() {
             },
             prefs.cacheMb, { getString(R.string.cache_text) + "\n" + getString(R.string.free_space, free) },
         ) { prefs.cacheMb = it; app.sync.requestTopUp() }
-        if (prefs.sourceType != SourceType.GOOGLE) limit.visibility = View.GONE
+        if (!prefs.sourceType.synced) limit.visibility = View.GONE
         return kit.section(getString(R.string.section_storage), limit, hidden).also { section ->
             // For device albums only the hidden photos are left here, and often there are none.
             live += { section.visibility = if (limit.visibility == View.GONE && hidden.visibility == View.GONE) View.GONE else View.VISIBLE }

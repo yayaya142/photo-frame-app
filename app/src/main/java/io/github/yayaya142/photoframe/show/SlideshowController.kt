@@ -339,7 +339,7 @@ class SlideshowController(
         val error = prefs.lastSyncError
         return when {
             sync.state.value !is SyncState.Idle -> context.getString(R.string.waiting_first)
-            prefs.sourceType == SourceType.GOOGLE && !sync.isOnline() -> context.getString(R.string.waiting_offline)
+            prefs.sourceType.synced && !sync.isOnline() -> context.getString(R.string.waiting_offline)
             error.isNotEmpty() -> message(context, error)
             else -> context.getString(R.string.waiting_nothing)
         }

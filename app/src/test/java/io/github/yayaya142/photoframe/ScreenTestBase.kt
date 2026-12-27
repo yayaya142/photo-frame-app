@@ -27,6 +27,7 @@ import org.robolectric.shadows.ShadowStatFs
 abstract class ScreenTestBase {
     protected val app: App = ApplicationProvider.getApplicationContext()
     protected val http = FakeHttp(24)
+    protected val google = FakeAccount()
 
     @Before fun prepare() {
         ShadowLog.clear()
@@ -35,6 +36,11 @@ abstract class ScreenTestBase {
         ShadowStatFs.registerStats(app.repo.dir.path, 8_000_000, 6_000_000, 6_000_000)
         File(app.cacheDir, "warm.jpg").apply { writeBytes(Painted.jpeg(1, 16, 16)) }.let { check(Images.isImage(it)) }
         app.albumClient = AlbumClient(http, 0)
+        app.accountHttp = google
+        app.vault = object : io.github.yayaya142.photoframe.google.Vault { // The keystore needs a real device.
+            override fun lock(text: String) = "locked:" + text.reversed()
+            override fun open(locked: String) = locked.removePrefix("locked:").reversed()
+        }
         app.photoDownload = PhotoDownload { url, use ->
             val i = url.substringAfter("Fake_").substringBefore("x").toInt()
             val bytes = photo(i)

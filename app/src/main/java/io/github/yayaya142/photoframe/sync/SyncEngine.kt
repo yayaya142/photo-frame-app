@@ -6,15 +6,20 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.StatFs
+import io.github.yayaya142.photoframe.R
+import io.github.yayaya142.photoframe.app
 import io.github.yayaya142.photoframe.data.Photo
 import io.github.yayaya142.photoframe.data.PhotoRepository
 import io.github.yayaya142.photoframe.data.Prefs
 import io.github.yayaya142.photoframe.data.ShuffleDeck
 import io.github.yayaya142.photoframe.data.Source
 import io.github.yayaya142.photoframe.data.SourceType
+import io.github.yayaya142.photoframe.google.AccountClient
+import io.github.yayaya142.photoframe.google.AccountException
 import io.github.yayaya142.photoframe.google.AlbumClient
 import io.github.yayaya142.photoframe.google.AlbumFormatException
 import io.github.yayaya142.photoframe.google.AlbumLink
+import io.github.yayaya142.photoframe.google.AlbumSnapshot
 import io.github.yayaya142.photoframe.google.AlbumUnavailableException
 import io.github.yayaya142.photoframe.google.NotAlbumLinkException
 import io.github.yayaya142.photoframe.local.LocalAlbums
@@ -61,9 +66,10 @@ class SyncEngine(
     /** Outlives every screen, so closing the settings does not cut a download. */
     private val scope: CoroutineScope,
     private val client: AlbumClient = AlbumClient(),
-    private val download: PhotoDownload = HttpDownload,
+    private val download: PhotoDownload = HttpDownload(),
     private val freeBytes: () -> Long = { StatFs(repo.dir.path).availableBytes },
     private val now: () -> Long = System::currentTimeMillis,
+    private val account: () -> AccountClient? = { null },
 ) {
     private val mutex = Mutex()
     private val _state = MutableStateFlow<SyncState>(SyncState.Idle)
@@ -80,14 +86,22 @@ class SyncEngine(
     /** For the running slideshow: fetches photos that wait for room, without listing the album. */
     @Synchronized
     fun requestTopUp() {
-        if (job?.isActive == true || prefs.sourceType != SourceType.GOOGLE) return
+        if (job?.isActive == true || !prefs.sourceType.synced || !addressesValid()) return
         job = scope.launch {
             val error = mutex.withLock { runCatchingSync { download() } }
             if (error == SyncError.STORAGE) prefs.lastSyncError = error.name
         }
     }
 
-    fun isDue(everyMs: Long): Boolean = now() - prefs.lastSyncTry !in 0 until everyMs
+    fun isDue(everyMs: Long): Boolean {
+        // Google limits how often an account's albums may be read, so large ones are read less often.
+        val least = if (prefs.sourceType != SourceType.ACCOUNT) 0 else context.app.accountStore.lastListRequests * DAY_MS / AccountClient.REQUESTS_A_DAY
+        return now() - prefs.lastSyncTry !in 0 until maxOf(everyMs, least)
+    }
+
+    /** Addresses of an account's photos stop working after an hour; those of a shared album do not. */
+    private var listedAt = 0L
+    private fun addressesValid() = prefs.sourceType != SourceType.ACCOUNT || now() - listedAt in 0 until ADDRESSES_VALID_MS
 
     /** Returns null when everything went well. */
     suspend fun sync(byUser: Boolean = false): SyncError? = mutex.withLock {
@@ -97,7 +111,16 @@ class SyncEngine(
         var listError: SyncError? = null
         val failure = runCatchingSync {
             listError = list(source, byUser)
-            download()
+            var error = download()
+            // A large album takes longer than its addresses last: read it again and go on.
+            var rounds = 0
+            while (error == null && listError == null && !addressesValid() && source.type == SourceType.ACCOUNT && missing().isNotEmpty() && ++rounds < MAX_ROUNDS) {
+                listError = list(source, byUser)
+                val before = missing().size
+                error = download()
+                if (missing().size == before) break
+            }
+            error
         }
         val error = failure ?: listError
         if (prefs.source?.key == source.key) {
@@ -120,6 +143,11 @@ class SyncEngine(
     }
 
     private fun errorOf(e: Exception): SyncError = when (e) {
+        is AccountException -> when (e.reason) {
+            AccountException.Reason.NOT_APPROVED -> SyncError.NOT_APPROVED
+            AccountException.Reason.NO_ALBUMS -> SyncError.NO_ALBUMS
+            else -> SyncError.SIGN_IN
+        }
         is AlbumUnavailableException -> if (e.status in 400..499 && e.status != 429) SyncError.UNAVAILABLE else SyncError.OFFLINE
         is NotAlbumLinkException -> SyncError.UNAVAILABLE
         is AlbumFormatException -> SyncError.FORMAT
@@ -130,8 +158,8 @@ class SyncEngine(
 
     private suspend fun list(source: Source, byUser: Boolean): SyncError? {
         _state.value = SyncState.Listing(0)
-        if (source.type != SourceType.GOOGLE) return listLocal(source)
-        val album = client.fetch(source.value) { _state.value = SyncState.Listing(it) }
+        if (!source.type.synced) return listLocal(source)
+        val album = read(source) { _state.value = SyncState.Listing(it) }
         val since = prefs.pendingRemoval.toLongOrNull() ?: 0L
         val confirmed = since > 0 && (byUser || now() - since >= CONFIRM_REMOVAL_AFTER_MS)
         val plan = SyncPlanner.plan(repo.all(), album, confirmed)
@@ -142,6 +170,16 @@ class SyncEngine(
             prefs.source = source.copy(title = album.title)
         }
         return plan.error
+    }
+
+    private suspend fun read(source: Source, onProgress: (Int) -> Unit): AlbumSnapshot {
+        if (source.type == SourceType.GOOGLE) return client.fetch(source.value, onProgress)
+        val account = account() ?: throw AccountException(AccountException.Reason.SIGN_IN_AGAIN)
+        val album = account.fetch(context.getString(R.string.app_name), onProgress)
+        listedAt = now()
+        // Addresses change with every reading; only photos that still have to be downloaded need a new one.
+        val saved = repo.all().filter { it.file != null }.associateBy { it.id }
+        return album.copy(photos = album.photos.map { p -> saved[p.id]?.let { p.copy(url = it.url) } ?: p })
     }
 
     private fun listLocal(source: Source): SyncError? {
@@ -171,7 +209,12 @@ class SyncEngine(
                 _state.value = SyncState.Listing(0)
                 val ready: Source
                 val photos: List<Photo>
-                if (source.type == SourceType.GOOGLE) {
+                if (source.type == SourceType.ACCOUNT) {
+                    val album = read(source) { _state.value = SyncState.Listing(it) }
+                    if (album.photos.isEmpty()) throw EmptyAlbumException()
+                    ready = source.copy(title = album.title.orEmpty())
+                    photos = with(SyncPlanner) { album.photos.map { it.toPhoto() } }
+                } else if (source.type == SourceType.GOOGLE) {
                     val link = AlbumLink.extract(source.value) ?: throw NotAlbumLinkException()
                     val album = client.fetch(link) { _state.value = SyncState.Listing(it) }
                     if (album.photos.isEmpty()) throw EmptyAlbumException()
@@ -286,12 +329,14 @@ class SyncEngine(
         return minOf(prefs.cacheMb * MB, used + freeBytes() - KEEP_FREE_BYTES).coerceAtLeast(0)
     }
 
+    private fun missing() = repo.all().filter { !it.hidden && it.file == null }
+
     private suspend fun download(): SyncError? {
-        if (prefs.sourceType != SourceType.GOOGLE) return null
+        if (!prefs.sourceType.synced) return null
         repo.cleanFiles()
         SyncPlanner.trim(repo.all(), limitBytes()).forEach { repo.dropFile(it.id) }
 
-        val missing = repo.all().filter { !it.hidden && it.file == null }.shuffled().sortedBy { it.shown }
+        val missing = missing().shuffled().sortedBy { it.shown }
         if (missing.isEmpty()) return null
         val edge = Images.cacheEdge(context)
         val queue = ArrayDeque(missing)
@@ -302,7 +347,7 @@ class SyncEngine(
         coroutineScope {
             List(PARALLEL) {
                 async {
-                    while (isActive && !full && failuresInARow.get() < GIVE_UP_AFTER) {
+                    while (isActive && !full && addressesValid() && failuresInARow.get() < GIVE_UP_AFTER) {
                         val photo = synchronized(queue) { queue.removeFirstOrNull() } ?: break
                         if (!makeRoom(photo)) { full = true; break }
                         try {
@@ -347,6 +392,9 @@ class SyncEngine(
         const val CONFIRM_REMOVAL_AFTER_MS = 30 * 60_000L
         private const val KEEP_FREE_BYTES = 400 * MB
         private const val PARALLEL = 3
+        private const val DAY_MS = 24 * 60 * 60_000L
+        private const val ADDRESSES_VALID_MS = 50 * 60_000L
+        private const val MAX_ROUNDS = 8
         private const val GIVE_UP_AFTER = 6
     }
 }
@@ -355,10 +403,22 @@ class NoSpaceException : IOException("Not enough free space")
 
 class EmptyAlbumException : IOException("Album has no photos")
 
-object HttpDownload : PhotoDownload {
+/** @param token for photos that Google gives only to a signed-in frame. Sent to Google's photo servers alone. */
+class HttpDownload(private val token: () -> String? = { null }) : PhotoDownload {
     private val host = Regex("""lh\d+\.googleusercontent\.com""")
+    @Volatile private var signed = false
 
     override fun open(url: String, use: (Long, InputStream) -> Unit) {
+        try {
+            open(url, if (signed) runCatching(token).getOrNull() else null, use)
+        } catch (e: AlbumUnavailableException) {
+            val key = if (signed || e.status != 401 && e.status != 403) null else runCatching(token).getOrNull()
+            open(url, key ?: throw e, use)
+            signed = true
+        }
+    }
+
+    private fun open(url: String, key: String?, use: (Long, InputStream) -> Unit) {
         val address = URL(url)
         if (address.protocol != "https" || !host.matches(address.host)) throw IOException("Unexpected photo host")
         val c = address.openConnection() as HttpURLConnection
@@ -367,6 +427,7 @@ object HttpDownload : PhotoDownload {
             c.readTimeout = 30_000
             c.useCaches = false
             c.instanceFollowRedirects = false
+            if (key != null) c.setRequestProperty("Authorization", "Bearer $key")
             if (c.responseCode != 200) throw AlbumUnavailableException(c.responseCode)
             use(if (c.contentEncoding == null) c.contentLengthLong else -1, c.inputStream)
         } finally {

@@ -16,7 +16,9 @@ To update later, tap **Check for updates** at the bottom of the settings. Your s
 2. In Photo Frame choose "My Google Photos", tap "Choose photos", open Albums and select photos. The cloud needs Android 12 or newer.
 3. On any version you can also select photos inside Google Photos, tap Share, and choose "Show in Photo Frame".
 
-The app keeps its own copies, only on the tablet. New photos do not arrive by themselves: use Settings → "Add photos". Google does not let independent apps read a person's existing albums, so there is no "Sign in with Google" here.
+The app keeps its own copies, only on the tablet. New photos do not arrive by themselves: use Settings → "Add photos".
+
+**Sign in with Google** (private, updates by itself): scan one QR code, sign in and choose albums. Google opens this only to projects it has approved, so it needs a free Google project of your own and Google's acceptance. See [the guide](docs/google-account.md). It has not been tested against a real approved project yet.
 
 **Shared album link** (updates by itself):
 1. In Google Photos, open the album, tap Share and choose "Create link".
@@ -47,5 +49,7 @@ The app reads Google's public album page, which is not an official interface and
 - Test against real albums, with a list of links kept outside the repository: `ALBUM_LINKS=/path/links.txt ./gradlew testDebugUnitTest --tests '*LiveAlbumTest'`
 - New version: raise `appVersion` in `app/build.gradle.kts`, push, then Actions → Release → Run workflow. With the signing key in the secrets, GitHub Actions builds, signs and publishes it.
 - Signing: the key is **not** in this repository. It belongs in the Actions secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Keep a copy: without it, updating means uninstalling the app first.
+
+- Libraries: every file is pinned by SHA-256. After changing a version, run `./gradlew --write-verification-metadata sha256 testDebugUnitTest lintRelease assembleRelease assembleDebug` on Linux and review the difference.
 
 Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0. Headings: Marcellus by Astigmatic, [SIL Open Font License](licenses/Marcellus-OFL.txt).

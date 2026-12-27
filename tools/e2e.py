@@ -229,6 +229,7 @@ def main():
 
     google()
     picked()
+    google_sign_in()
     use_family()
 
     sh(f"settings put secure screensaver_components {PKG}/.system.FrameDream"); sh("settings put secure screensaver_enabled 1")
@@ -254,6 +255,25 @@ def main():
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "AndroidRuntime" in l and "Process:" in l) and not any(PKG in l for l in ours))
     leaks = sorted({l[:19] and " ".join(l.split()[4:6]) for l in log.splitlines() if "photos.app.goo.gl/" in l and re.search(rf"\b{pid()}\b", l)})
     ok("the app does not log the private link", not leaks, str(leaks))
+
+
+def google_sign_in():
+    """The encrypted sign-in on a real Android, up to the point where Google itself answers. The client is made up."""
+    client = '{"installed":{"client_id":"1-made-up.apps.googleusercontent.com","client_secret":"made-up-for-the-test"}}'
+    open("client.json", "w").write(client); adb("push", "client.json", "/sdcard/Download/client_secret_test.json"); scan(); time.sleep(2)
+    sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("My Google Photos"); tap_text("Sync my albums automatically"); time.sleep(2); grab("16-account")
+    tap_text("Choose the client file"); time.sleep(4); grab("17-client-file")
+    chosen = tap_text("client_secret_test.json", seconds=6)
+    if not chosen: sh("input keyevent 4")
+    offered = chosen and tap_text("Sign in with Google", seconds=15)
+    ok("the client file is accepted", offered, "" if offered else str(texts())[:300])
+    if offered:
+        time.sleep(1); grab("18-signing-in"); time.sleep(5)
+        ok("Google's refusal is explained", "Sign in with Google" in texts(), str(texts())[:300])  # Back on the page, with a message.
+        adb("root"); time.sleep(3); adb("wait-for-device")
+        stored = sh(f"cat /data/data/{PKG}/shared_prefs/google_account.xml")
+        ok("the secret is stored encrypted", "clientSecret" in stored and "made-up-for-the-test" not in stored, re.sub(r">[^<]{30,}<", ">...<", stored)[:300])
+    sh("rm /sdcard/Download/client_secret_test.json"); launch(); on(SHOW); wait(has_photo, 15)
 
 
 def google_photos_app():
