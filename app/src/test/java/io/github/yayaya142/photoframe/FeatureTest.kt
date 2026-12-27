@@ -53,6 +53,13 @@ class FeatureTest : ScreenTestBase() {
         }
     }
 
+    /** To look at, when SCREENSHOTS names a folder. */
+    private fun keep(view: View, name: String) {
+        val folder = System.getenv("SCREENSHOTS") ?: return
+        java.io.File(folder).mkdirs()
+        java.io.File(folder, "$name.png").outputStream().use { shot(view).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     private fun openWithPair(): ActivityController<SlideshowActivity> {
         RuntimeEnvironment.setQualifiers("en-w1280dp-h800dp-land-hdpi")
         configure()
@@ -77,6 +84,7 @@ class FeatureTest : ScreenTestBase() {
         val pair = a.get().photos
         a.touch(a.slides.width * .8f, a.slides.height * .5f)
         waitFor("the large photo") { c.isViewing }
+        pass(1_000); keep(a.get().window.decorView, "large")
         pass(20_000)
         assertEquals("the slideshow waits", pair, a.get().photos)
         find(a.get()) { it.contentDescription == app.getString(R.string.favorite) }?.performClick() ?: run {
@@ -120,7 +128,8 @@ class FeatureTest : ScreenTestBase() {
             view.show(samples.full(0), Transition.NONE, 0)
             view.show(samples.full(1), t, 1000)
             assertTrue("$t begins with the old photo", near(corners(), old))
-            now += 500; val middle = corners()
+            now += 380; keep(view, "transition-$t")
+            now += 120; val middle = corners()
             assertTrue("$t is on its way", middle != old && middle != new)
             now += 499; assertTrue("$t ends with the new photo", near(corners(), new))
             now += 1; assertEquals("$t is over", new, corners())

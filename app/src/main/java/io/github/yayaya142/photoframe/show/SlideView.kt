@@ -2,7 +2,6 @@ package io.github.yayaya142.photoframe.show
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -74,7 +73,6 @@ class SlideView(context: Context) : View(context) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val matrix = Matrix()
     private val turn = Matrix()
-    private val camera = Camera()
     private val path = Path()
     private val box = RectF()
     private var current: Slide? = null
@@ -229,20 +227,33 @@ class SlideView(context: Context) : View(context) {
             }
             Transition.FLIP -> {
                 val first = t < .5f
-                camera.save()
-                camera.setLocation(0f, 0f, -14f * max(1f, w / 1400f) * max(1f, density))
-                camera.rotateY(if (first) -90 * e else 90 * (1 - e))
-                camera.getMatrix(turn); camera.restore()
-                turn.preTranslate(-w / 2, -h / 2); turn.postTranslate(w / 2, h / 2)
-                // A little farther away in the middle of the turn, so nothing sticks out.
-                val far = 1 - .14f * sin(e * PI.toFloat())
-                canvas.save(); canvas.scale(far, far, w / 2, h / 2); canvas.concat(turn)
-                canvas.clipRect(0f, 0f, w, h)
-                draw(canvas, if (first) old else new, 1f); canvas.restore()
+                val angle = PI.toFloat() * if (first) e else e - 1
+                // Edge on, there is nothing to see.
+                if (cos(angle) > .01f && turned(w, h, angle)) {
+                    // A little farther away in the middle of the turn, so nothing sticks out.
+                    val far = 1 - .22f * sin(e * PI.toFloat())
+                    canvas.save(); canvas.scale(far, far, w / 2, h / 2); canvas.concat(turn)
+                    canvas.clipRect(0f, 0f, w, h)
+                    draw(canvas, if (first) old else new, 1f); canvas.restore()
+                }
             }
             Transition.BLACK -> if (t < 0.5f) draw(canvas, old, 1 - ease(t * 2)) else draw(canvas, new, ease(t * 2 - 1))
             Transition.FADE, Transition.NONE -> { draw(canvas, old, 1f); draw(canvas, new, e) }
         }
+    }
+
+    /** The screen turned around its upright axis, seen from a distance of two screens. */
+    private fun turned(w: Float, h: Float, angle: Float): Boolean {
+        val distance = 2 * w
+        val flat = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h)
+        val seen = FloatArray(8)
+        for (i in 0 until 8 step 2) {
+            val x = flat[i] - w / 2
+            val near = distance / (distance + x * sin(angle))
+            seen[i] = w / 2 + x * cos(angle) * near
+            seen[i + 1] = h / 2 + (flat[i + 1] - h / 2) * near
+        }
+        return turn.setPolyToPoly(flat, 0, seen, 0, 4)
     }
 
     private fun masked(canvas: Canvas, slide: Slide, shape: Shader) {
