@@ -266,7 +266,8 @@ def update():
     w, h = size()
     for _ in range(16): sh(f"input swipe {w // 2} {h * 4 // 5} {w // 2} {h // 5} 200")
     time.sleep(1); grab("20-about")
-    ok("checking for updates", tap_text("Check for updates", "Update now"))
+    # Opening the settings already looks for one; the button is there to look again.
+    if not any("is available" in t for t in texts()): ok("checking for updates", tap_text("Check for updates"))
     ok("an update is found", wait(lambda: any("is available" in t for t in texts()), 30, 1)); grab("21-available")
     tap_text("Update now"); time.sleep(6); grab("22-confirm")
     tap_text("Update", "Install", seconds=25)

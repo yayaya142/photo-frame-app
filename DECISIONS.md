@@ -25,6 +25,6 @@
 - **Night:** dim photos, a faint clock or a black screen. The app does not switch the screen off; Tasker can.
 - **Start after turning on:** only with "Display over other apps", which Android requires for opening from the background.
 - **Dark or locked screen:** opening the app turns the screen on and shows the slideshow above the lock screen, so that Tasker can start it. The settings stay behind the lock.
-- **Updates:** only on request. The file is installed after checking its SHA-256, package name, version and signature.
+- **Updates:** opening the settings looks for a new version, and it is installed only on request. The file is installed after checking its SHA-256, package name, version and signature.
 - **Backup:** nothing goes to cloud backup, because the link is a key to private photos. A direct transfer to a new device includes the settings.
 - **Testing against Google:** no link to the owner's album was provided, so public albums were used. Their links are not stored here.
