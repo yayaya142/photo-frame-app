@@ -287,6 +287,23 @@ def network_folder():
     launch(); on(SHOW); wait(has_photo, 15)
 
 
+def finger(x, y):
+    """A touch from the touch screen itself, rather than one that a program injects."""
+    adb("root"); time.sleep(3); adb("wait-for-device")
+    screens = []
+    for part in re.split(r"add device \d+: ", sh("getevent -p"))[1:]:
+        ranges = {k: int(v) for k, v in re.findall(r"(0035|0036)\s+: value -?\d+, min -?\d+, max (\d+)", part)}
+        name = re.search(r'name:\s+"([^"]*)"', part)
+        if len(ranges) == 2: screens.append((name[1] if name else "", part.split()[0], ranges["0035"], ranges["0036"]))
+    if not screens: return "no touch screen: " + sh("getevent -p")[:600]
+    name, device, mx, my = sorted(screens, key=lambda s: (len(s[0]), s[0]))[0]
+    w, h = size()
+    def send(*events): sh(" ; ".join(f"sendevent {device} {a} {b} {c}" for a, b, c in (*events, (0, 0, 0))))
+    send((3, 47, 0), (3, 57, 1), (3, 53, x * mx // w), (3, 54, y * my // h), (3, 58, 1024)); time.sleep(.05)
+    send((3, 57, 4294967295))
+    return f"finger on {name} {device} {mx}x{my}"
+
+
 def google_sign_in():
     """The encrypted sign-in on a real Android, up to the point where Google itself answers. The client is made up."""
     client = '{"installed":{"client_id":"1-made-up.apps.googleusercontent.com","client_secret":"made-up-for-the-test"}}'
@@ -297,12 +314,12 @@ def google_sign_in():
         rows = [n.get("bounds") for n in nodes() if n.get("text") == "client_secret_test.json"]
         if not rows: time.sleep(2); continue
         x1, y1, x2, y2 = map(int, re.findall(r"\d+", rows[0])); x, y = (x1 + x2) // 2, (y1 + y2) // 2
-        # Before Android 12 "input tap" does not say that it is a finger, and the file list ignores
-        # it. The emulator's own touch screen does.
-        if API < 31: adb("emu", "event", "mouse", str(x), str(y), "0", "1"); time.sleep(.1); adb("emu", "event", "mouse", str(x), str(y), "0", "0")
-        else: sh(f"input tap {x} {y}")
-        if on(SETUP, 6): break
-        print(f"Tap {attempt} at {rows[0]} did not choose the file: {top()}", flush=True); grab(f"17-attempt-{attempt}")
+        # Before Android 12 "input tap" does not say that it is a finger, and the file list ignores it.
+        if API >= 31: way = "tap"; sh(f"input tap {x} {y}")
+        elif attempt < 2: way = finger(x, y)
+        else: way = "keyboard"; sh("input keyevent 20"); time.sleep(.5); sh("input keyevent 20"); time.sleep(.5); grab("17-keyboard"); sh("input keyevent 66")
+        if on(SETUP, 6): print("The file was chosen with", way, flush=True); break
+        print(f"{way} at {rows[0]} did not choose the file: {top()}", flush=True); grab(f"17-attempt-{attempt}")
     offered = tap_text("Sign in with Google", seconds=15)
     ok("the client file is accepted", offered, "" if offered else str(texts())[:300])
     if offered:
