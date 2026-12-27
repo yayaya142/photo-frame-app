@@ -4,6 +4,7 @@ import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
@@ -13,8 +14,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -26,16 +26,21 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.yayaya142.photoframe.BuildConfig
 import io.github.yayaya142.photoframe.R
 import io.github.yayaya142.photoframe.app
+import io.github.yayaya142.photoframe.data.ClockFont
 import io.github.yayaya142.photoframe.data.ClockPlace
 import io.github.yayaya142.photoframe.data.ClockSize
 import io.github.yayaya142.photoframe.data.FitMode
+import io.github.yayaya142.photoframe.data.Look
 import io.github.yayaya142.photoframe.data.NightMode
 import io.github.yayaya142.photoframe.data.SourceType
 import io.github.yayaya142.photoframe.data.Transition
-import io.github.yayaya142.photoframe.show.Images
+import io.github.yayaya142.photoframe.show.MiniScreen
 import io.github.yayaya142.photoframe.show.SlideshowActivity
+import io.github.yayaya142.photoframe.show.SlideshowController
 import io.github.yayaya142.photoframe.sync.SyncState
+import io.github.yayaya142.photoframe.ui.Previews.Companion.resolve
 import io.github.yayaya142.photoframe.update.UpdateState
+import java.text.NumberFormat
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
@@ -43,11 +48,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One page, every choice visible, everything saved the moment it is touched. */
+/**
+ * A small slideshow at the side plays with the settings as they are, and every option is a picture
+ * of what it does. Everything is saved the moment it is touched.
+ */
 class SettingsActivity : ComponentActivity() {
     private lateinit var kit: Kit
+    private lateinit var previews: Previews
     private val prefs by lazy { app.prefs }
     private val live = ArrayList<() -> Unit>()
+    private var samples: Samples? = null
+    private var heroRound = 0
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Lang.wrap(base))
 
@@ -57,41 +68,108 @@ class SettingsActivity : ComponentActivity() {
         if (prefs.source == null) { // Opened from Android's screen saver settings before the first setup.
             startActivity(Intent(this, SetupActivity::class.java)); finish(); return
         }
-        kit = Kit(this)
-        setContentView(kit.page(content()))
+        build()
+        lifecycleScope.launch {
+            if (app.ambience == null) {
+                val photo = withContext(Dispatchers.IO) { app.repo.all().filter { it.ready }.randomOrNull() }
+                val found = photo?.let { withContext(Dispatchers.IO) { Ambience.of(this@SettingsActivity, it) } }
+                if (found != null) { app.ambience = found; build() }
+            }
+            loadSamples()
+        }
         // One slow heartbeat keeps the counters right; cheaper and simpler than observing each.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { live.forEach { it() }; delay(700) } }
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                launch { while (true) { refresh(); delay(700) } }
+                while (true) previews.step()
+            }
         }
         lifecycleScope.launch { app.updater.check(quiet = true) }
     }
 
-    private fun content() = kit.column(
-        kit.row {
-            addView(kit.text(getString(R.string.settings), 30f, bold = true).apply { isAccessibilityHeading = true }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(kit.button(getString(R.string.play_now)) { backToSlideshow() })
-            setPaddingRelative(kit.dp(4), 0, 0, 0)
-        },
-        kit.section(getString(R.string.section_source), sourceCard()),
-        slideshow(), info(), storage(), night(), device(), about(),
-    )
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (prefs.source == null || kit.wide == (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)) return
+        val scroll = findViewById<View>(R.id.page_scroll).scrollY
+        samples = null
+        build()
+        findViewById<View>(R.id.page_scroll).let { it.post { it.scrollTo(0, scroll) } }
+        lifecycleScope.launch { loadSamples() }
+    }
+
+    private suspend fun loadSamples() {
+        val found = Samples.load(this, app.ambience?.photoId)
+        samples = found
+        previews.fill(found)
+    }
+
+    private fun build() {
+        kit = Kit(this, app.ambience ?: Ambience.default)
+        previews = Previews(this)
+        live.clear()
+        setContentView(kit.page(pane(), kit.column(slideshow(), info(), night(), storage(), device(), about()).apply {
+            // The first section needs no line above it.
+            (getChildAt(0) as ViewGroup).getChildAt(0).visibility = View.GONE
+            (getChildAt(0) as ViewGroup).getChildAt(1).setPadding(0, 0, 0, kit.dp(6))
+        }, maxWidth = 760))
+        refresh()
+        samples?.let(previews::fill)
+    }
+
+    /** After a choice, every preview shows it at once. */
+    private fun changed() = previews.refresh()
 
     private fun backToSlideshow() {
         startActivity(Intent(this, SlideshowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 
+    // ---- The frame at the side ----
+
+    private lateinit var hero: MiniScreen
+
+    private fun pane(): View {
+        hero = previews.moving(kit.dp(4).toFloat(), { prefs.look }) { screen, s, _ -> playHero(screen, s) }
+        val frame = kit.framed(hero)
+        val source = sourceInfo()
+        val title = kit.heading(getString(R.string.settings), 34f)
+        val play = kit.button(getString(R.string.play_now)) { backToSlideshow() }
+        return if (kit.wide) kit.column(title, frame, source, play) {
+            clipChildren = false; clipToPadding = false
+            frame.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(18); bottomMargin = kit.dp(22) }
+            play.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(12) }
+        } else kit.row {
+            clipChildren = false; clipToPadding = false
+            addView(frame, LinearLayout.LayoutParams(kit.uprightFrame(230), -2))
+            addView(kit.column(title, source, play) {
+                source.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(18) }
+                play.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(12) }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(28) })
+        }
+    }
+
+    /** By turns a photo that fits the screen and one that does not, which is where the choices differ. */
+    private fun playHero(screen: MiniScreen, s: Samples) {
+        val n = heroRound++
+        val style = prefs.transition.resolve(n)
+        screen.slides.motion = prefs.motion
+        screen.slides.slideMs = Previews.PACE_MS + SlideshowController.TRANSITION_MS
+        screen.show(if (n % 2 == 0) s.full(n / 2) else s.odd(prefs.fit, n / 2), style, if (style == Transition.NONE) 0 else SlideshowController.TRANSITION_MS)
+    }
+
+    private fun showNow(odd: Boolean? = null) {
+        if (odd != null && (heroRound % 2 == 1) != odd) heroRound++
+        samples?.let { playHero(hero, it) }
+    }
+
     // ---- Photos ----
 
-    private fun sourceCard(): View {
+    private fun sourceInfo(): View {
         val source = prefs.source!!
-        val cover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = kit.shape(kit.color(R.color.field), 14); clipToOutline = true
-        }
-        val title = kit.text("", 20f, bold = true)
+        val title = kit.heading("", 24f)
         val counts = kit.detail()
         val status = kit.detail()
+        val meter = Meter(kit)
         val syncButton = kit.button(getString(R.string.sync_now), primary = false) { app.sync.request(byUser = true); refresh() }
         live += {
             val now = prefs.source ?: source
@@ -100,6 +178,9 @@ class SettingsActivity : ComponentActivity() {
             })
             val s = app.repo.stats()
             counts.update(if (now.type == SourceType.GOOGLE) getString(R.string.photos_saved, s.ready, s.total, size(s.bytes)) else getString(R.string.photos_count, s.total))
+            meter.value = if (s.total == 0) 0f else s.ready.toFloat() / s.total
+            // Only of interest while photos are missing.
+            meter.visibility = if (now.type == SourceType.GOOGLE && s.ready < s.total) View.VISIBLE else View.GONE
             val state = app.sync.state.value
             syncButton.isEnabled = state is SyncState.Idle
             syncButton.alpha = if (syncButton.isEnabled) 1f else .5f
@@ -111,22 +192,18 @@ class SettingsActivity : ComponentActivity() {
                 SyncState.Idle -> listOfNotNull(message(this, error).takeIf { error.isNotEmpty() }, lastSync()).joinToString("\n")
             })
         }
-        lifecycleScope.launch {
-            val photo = withContext(Dispatchers.IO) { app.repo.all().filter { it.ready }.randomOrNull() } ?: return@launch
-            val bitmap = withContext(Dispatchers.IO) { runCatching { Images.load(this@SettingsActivity, app.repo, photo, kit.dp(110), kit.dp(110), 1f).bitmap }.getOrNull() }
-            cover.setImageBitmap(bitmap)
-        }
         return kit.column(
+            title,
+            counts.apply { setPadding(0, kit.dp(6), 0, 0) },
+            meter.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10) } },
+            status.apply { setPadding(0, kit.dp(4), 0, 0) },
             kit.row {
-                addView(cover, LinearLayout.LayoutParams(kit.dp(104), kit.dp(104)))
-                addView(kit.column(title, counts.apply { setPadding(0, kit.dp(4), 0, 0) }, status.apply { setPadding(0, kit.dp(4), 0, 0) }), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(18) })
+                val change = kit.button(getString(R.string.change_source), primary = false) { startActivity(Intent(context, SetupActivity::class.java)) }
+                addView(change, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(syncButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(10) })
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(18) }
             },
-            Flow(this, kit.dp(10)).apply {
-                addView(kit.button(getString(R.string.change_source), primary = false) { startActivity(Intent(context, SetupActivity::class.java)) })
-                addView(syncButton)
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(16) }
-            },
-        ).apply { setPadding(kit.dp(20), kit.dp(14), kit.dp(20), kit.dp(14)) }
+        )
     }
 
     private fun lastSync(): String = if (prefs.lastSyncOk == 0L) getString(R.string.never_synced) else getString(
@@ -136,68 +213,102 @@ class SettingsActivity : ComponentActivity() {
 
     // ---- Slideshow ----
 
+    private val radius get() = kit.dp(10).toFloat()
+
     private fun slideshow() = kit.section(
         getString(R.string.section_slideshow),
-        kit.choice(
-            getString(R.string.interval),
-            listOf(5, 10, 15, 30, 60, 300, 900, 1800).map { it to if (it < 60) getString(R.string.seconds, it) else getString(R.string.minutes, it / 60) },
-            prefs.intervalSec,
-        ) { prefs.intervalSec = it },
-        kit.choice(
+        kit.gallery(
             getString(R.string.fit),
             listOf(FitMode.PAIR to getString(R.string.fit_pair), FitMode.BLUR to getString(R.string.fit_blur), FitMode.FILL to getString(R.string.fit_fill)),
-            prefs.fit,
-            { getString(when (it) { FitMode.PAIR -> R.string.fit_pair_text; FitMode.BLUR -> R.string.fit_blur_text; FitMode.FILL -> R.string.fit_fill_text }) },
-        ) { prefs.fit = it },
-        kit.choice(
+            prefs.fit, columns = 3,
+            describe = { getString(when (it) { FitMode.PAIR -> R.string.fit_pair_text; FitMode.BLUR -> R.string.fit_blur_text; FitMode.FILL -> R.string.fit_fill_text }) },
+            thumb = { fit -> previews.still(radius, ::Look) { it.odd(fit) } },
+        ) { prefs.fit = it; showNow(odd = true) },
+        kit.gallery(
             getString(R.string.transition),
             listOf(
                 Transition.FADE to R.string.tr_fade, Transition.SLIDE to R.string.tr_slide, Transition.ZOOM to R.string.tr_zoom,
                 Transition.BLACK to R.string.tr_black, Transition.RANDOM to R.string.tr_random, Transition.NONE to R.string.tr_none,
             ).map { it.first to getString(it.second) },
-            prefs.transition,
-        ) { prefs.transition = it },
-        kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it },
+            prefs.transition, columns = 3,
+            thumb = { transition ->
+                previews.moving(radius, ::Look) { screen, s, n ->
+                    val style = transition.resolve(n)
+                    screen.show(s.full(n), style, if (style == Transition.NONE) 0 else SlideshowController.TRANSITION_MS)
+                }
+            },
+        ) { prefs.transition = it; showNow() },
+        kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it; showNow() },
+        kit.steps(
+            getString(R.string.interval),
+            listOf(5, 10, 15, 30, 60, 300, 900, 1800).map { Kit.Stop(it, if (it < 60) getString(R.string.seconds, it) else getString(R.string.minutes, it / 60), spoken = duration(it)) },
+            prefs.intervalSec, { getString(R.string.per_hour, duration(it), 3600 / it) },
+        ) { prefs.intervalSec = it },
     )
+
+    private fun duration(seconds: Int) = if (seconds < 60) getString(R.string.seconds_long, seconds) else resources.getQuantityString(R.plurals.minutes_long, seconds / 60, seconds / 60)
+
+    // ---- Clock and details ----
+
+    /** Clock and date as they are set, with one thing changed. */
+    private fun clockLook(change: Look.() -> Look): () -> Look = { prefs.look.copy(clock = true, photoDate = false, place = false).change() }
 
     private fun info() = kit.section(
         getString(R.string.section_info),
-        kit.toggle(getString(R.string.show_clock), null, prefs.showClock) { prefs.showClock = it },
-        kit.toggle(getString(R.string.show_date), null, prefs.showDate) { prefs.showDate = it },
-        kit.toggle(getString(R.string.show_photo_date), null, prefs.showPhotoDate) { prefs.showPhotoDate = it },
-        kit.toggle(getString(R.string.show_place), getString(R.string.show_place_text), prefs.showPlace) { prefs.showPlace = it },
-        kit.choice(
+        kit.gallery(
+            getString(R.string.clock_font),
+            listOf(ClockFont.THIN to getString(R.string.font_thin), ClockFont.CLASSIC to getString(R.string.font_classic), ClockFont.BOLD to getString(R.string.font_bold)),
+            prefs.clockFont, columns = 3,
+            thumb = { font -> previews.still(radius, clockLook { copy(font = font, size = ClockSize.LARGE) }) { it.full(0) } },
+        ) { prefs.clockFont = it; changed() },
+        kit.gallery(
             getString(R.string.clock_size),
             listOf(ClockSize.SMALL to getString(R.string.size_small), ClockSize.MEDIUM to getString(R.string.size_medium), ClockSize.LARGE to getString(R.string.size_large)),
-            prefs.clockSize,
-        ) { prefs.clockSize = it },
-        kit.choice(
+            prefs.clockSize, columns = 3,
+            thumb = { size -> previews.still(radius, clockLook { copy(size = size) }) { it.full(1) } },
+        ) { prefs.clockSize = it; changed() },
+        kit.gallery(
             getString(R.string.clock_place),
             listOf(
-                ClockPlace.BOTTOM_START to R.string.place_bl,
-                ClockPlace.BOTTOM_END to R.string.place_br,
-                ClockPlace.TOP_START to R.string.place_tl,
-                ClockPlace.TOP_END to R.string.place_tr,
+                ClockPlace.TOP_START to R.string.place_tl, ClockPlace.TOP_END to R.string.place_tr,
+                ClockPlace.BOTTOM_START to R.string.place_bl, ClockPlace.BOTTOM_END to R.string.place_br,
             ).map { it.first to getString(it.second) },
-            prefs.clockPlace,
-        ) { prefs.clockPlace = it },
+            prefs.clockPlace, columns = 4,
+            thumb = { corner -> previews.still(radius, clockLook { copy(corner = corner) }) { it.full(0) } },
+        ) { prefs.clockPlace = it; changed() },
+        kit.toggle(getString(R.string.show_clock), null, prefs.showClock) { prefs.showClock = it; changed() },
+        kit.toggle(getString(R.string.show_date), null, prefs.showDate) { prefs.showDate = it; changed() },
+        kit.toggle(getString(R.string.show_photo_date), null, prefs.showPhotoDate) { prefs.showPhotoDate = it; changed() },
+        kit.toggle(getString(R.string.show_place), getString(R.string.show_place_text), prefs.showPlace) { prefs.showPlace = it; changed() },
     )
 
+    // ---- Night ----
+
     private fun night(): View {
+        val bar = NightBar(kit, { prefs.nightStartMin }, { prefs.nightEndMin })
         val times = kit.column(
-            time(R.string.night_from, { prefs.nightStartMin }) { prefs.nightStartMin = it },
-            time(R.string.night_to, { prefs.nightEndMin }) { prefs.nightEndMin = it },
+            bar.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(10); bottomMargin = kit.dp(6) } },
+            time(R.string.night_from, { prefs.nightStartMin }) { prefs.nightStartMin = it; bar.invalidate() },
+            time(R.string.night_to, { prefs.nightEndMin }) { prefs.nightEndMin = it; bar.invalidate() },
         )
         fun showTimes() { times.visibility = if (prefs.nightMode == NightMode.OFF) View.GONE else View.VISIBLE }
         showTimes()
         return kit.section(
             getString(R.string.section_night),
-            kit.choice(
+            kit.gallery(
                 getString(R.string.night_mode),
                 listOf(NightMode.OFF to R.string.night_off, NightMode.DIM to R.string.night_dim, NightMode.CLOCK to R.string.night_clock, NightMode.BLACK to R.string.night_black)
                     .map { it.first to getString(it.second) },
-                prefs.nightMode,
-                { if (it == NightMode.CLOCK || it == NightMode.BLACK) getString(R.string.night_text) else "" },
+                prefs.nightMode, columns = 4,
+                describe = { if (it == NightMode.CLOCK || it == NightMode.BLACK) getString(R.string.night_text) else "" },
+                thumb = { mode ->
+                    val look: () -> Look = if (mode == NightMode.BLACK) ::Look else { { prefs.look.copy(photoDate = false, place = false) } }
+                    previews.still(radius, look) { it.full(1) }.apply {
+                        overlay.nightClock = mode == NightMode.CLOCK
+                        // The preview cannot turn the screen down, so it shows darker photos instead.
+                        dim(when (mode) { NightMode.OFF -> 0f; NightMode.DIM -> .72f; else -> 1f })
+                    }
+                },
             ) { prefs.nightMode = it; showTimes() },
             times,
         )
@@ -205,7 +316,7 @@ class SettingsActivity : ComponentActivity() {
 
     private fun time(title: Int, get: () -> Int, set: (Int) -> Unit): View {
         val h24 = DateFormat.is24HourFormat(this)
-        val value = kit.text("", 18f, R.color.accent, bold = true)
+        val value = kit.heading("", 24f).apply { setTextColor(kit.color(R.color.accent)) }
         fun paint() { value.text = LocalTime.of(get() / 60, get() % 60).format(DateTimeFormatter.ofPattern(if (h24) "H:mm" else "h:mm a", Lang.of(this))) }
         paint()
         return kit.item(getString(title), end = value) {
@@ -223,11 +334,15 @@ class SettingsActivity : ComponentActivity() {
             ((hidden.getChildAt(0) as LinearLayout).getChildAt(0) as TextView).update(getString(R.string.hidden_photos, count))
         }
         val free = size(StatFs(filesDir.path).availableBytes)
-        val limit = kit.choice(
+        val stats = app.repo.stats()
+        val each = if (stats.ready > 0 && stats.bytes > 0) stats.bytes / stats.ready else 600_000L
+        val limit = kit.steps(
             getString(R.string.cache_limit),
-            listOf(500, 1024, 2048, 5120, 10240, 20480).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" },
-            prefs.cacheMb,
-            { getString(R.string.cache_text) + "\n" + getString(R.string.free_space, free) },
+            listOf(500, 1024, 2048, 5120, 10240, 20480).map {
+                val room = (it * 1024L * 1024 / each).let { n -> if (n > 1000) n / 100 * 100 else n / 10 * 10 }
+                Kit.Stop(it, if (it < 1024) "$it MB" else "${it / 1024} GB", getString(R.string.about_photos, NumberFormat.getIntegerInstance(Lang.of(this)).format(room)))
+            },
+            prefs.cacheMb, { getString(R.string.cache_text) + "\n" + getString(R.string.free_space, free) },
         ) { prefs.cacheMb = it; app.sync.requestTopUp() }
         if (prefs.sourceType != SourceType.GOOGLE) limit.visibility = View.GONE
         return kit.section(getString(R.string.section_storage), limit, hidden).also { section ->
@@ -239,7 +354,7 @@ class SettingsActivity : ComponentActivity() {
     // ---- Tablet ----
 
     private fun device(): View {
-        val bootDetail = kit.text(getString(R.string.boot_missing), 14f, R.color.danger).apply { setPadding(kit.dp(20), 0, kit.dp(20), kit.dp(12)) }
+        val bootDetail = kit.text(getString(R.string.boot_missing), 14f, R.color.danger).apply { setPadding(0, 0, 0, kit.dp(12)) }
         bootDetail.setOnClickListener { askOverlay() }
         live += { bootDetail.visibility = if (prefs.startOnBoot && !Settings.canDrawOverlays(this)) View.VISIBLE else View.GONE }
         return kit.section(

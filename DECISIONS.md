@@ -15,6 +15,8 @@
 - **Default fit: two together.** A photo without a partner is shown whole on a blurred background. Photos from the same days are paired first. On an upright screen, two wide photos are shown one above the other.
 - **Light cropping:** in "Two together", a photo that misses the screen shape by up to 17% fills it, so 4:3 fills a 16:10 screen. In a pair, up to 34%. "Whole, blurred background" crops nothing.
 - **A photo on a blurred background does not move:** zooming would crop it or show edges. Only the background moves.
+- **Settings show, not tell:** options are small screens drawn by the slideshow's own views, with the user's photos. A preview therefore cannot differ from the real thing. Previews that are scrolled away do not animate.
+- **Colors come from a photo:** background and accent are taken from the photo the settings were opened over. The accent is lightened until it is readable.
 - **Place:** only for photos on the tablet (EXIF). It was not found in the page of a shared album.
 - **Videos:** not shown, but counted, to know that the whole album was read.
 - **Hiding a photo** was added because otherwise the only way to get rid of one is to delete it from the album.

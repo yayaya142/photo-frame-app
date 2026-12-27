@@ -1,1 +1,4 @@
-<resources><item name="settings_button" type="id" /></resources>
+<resources>
+    <item name="settings_button" type="id" />
+    <item name="page_scroll" type="id" />
+</resources>

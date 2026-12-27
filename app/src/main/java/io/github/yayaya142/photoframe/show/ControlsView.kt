@@ -91,11 +91,11 @@ class ControlsView(
         view.animate().alpha(if (show) 1f else 0f).setDuration(180).withEndAction { if (!show) view.visibility = GONE }
     }
 
-    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 40 * dp }
+    private fun round(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 20 * dp }
 
     private fun pill() = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = round(0xD91B1E28.toInt())
+        background = round(0xE0171412.toInt())
         setPadding((8 * dp).toInt(), (6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt())
         visibility = GONE
         alpha = 0f

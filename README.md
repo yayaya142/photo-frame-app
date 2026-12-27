@@ -41,4 +41,4 @@ The app reads Google's public album page, which is not an official interface and
 - New version: raise `appVersion` in `app/build.gradle.kts`, push, then Actions → Release → Run workflow. With the signing key in the secrets, GitHub Actions builds, signs and publishes it.
 - Signing: the key is **not** in this repository. It belongs in the Actions secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Keep a copy: without it, updating means uninstalling the app first.
 
-Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0.
+Design decisions are explained in [DECISIONS.md](DECISIONS.md). Interface icons: Google's Material Icons, Apache License 2.0. Headings: Marcellus by Astigmatic, [SIL Open Font License](licenses/Marcellus-OFL.txt).

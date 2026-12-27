@@ -3,7 +3,6 @@ package io.github.yayaya142.photoframe
 import android.app.Activity
 import android.graphics.Bitmap
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ScrollView
 import io.github.yayaya142.photoframe.data.ClockSize
 import io.github.yayaya142.photoframe.data.FitMode
@@ -35,7 +34,7 @@ class ScreenshotTest : ScreenTestBase() {
 
     @Test fun setup() = each { v ->
         val a = Robolectric.buildActivity(SetupActivity::class.java).setup().visible()
-        pass(500); save("setup-home-$v", a.get())
+        repeat(60) { pass(50); Thread.sleep(5) }; save("setup-home-$v", a.get())
         tapText(a.get(), R.string.google_title)
         pass(500); save("setup-link-$v", a.get())
         tapText(a.get(), R.string.start_slideshow)
@@ -50,8 +49,8 @@ class ScreenshotTest : ScreenTestBase() {
         configure()
         app.prefs.nightMode = NightMode.CLOCK
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible()
-        repeat(40) { pass(50); Thread.sleep(5) }
-        val scroll = a.get().findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView
+        repeat(70) { pass(50); Thread.sleep(8) }
+        val scroll = a.get().findViewById<ScrollView>(R.id.page_scroll)
         save("settings-$v-1", a.get())
         for (i in 2..5) { scroll.scrollBy(0, scroll.height * 9 / 10); pass(100); save("settings-$v-$i", a.get()) }
         a.destroy()

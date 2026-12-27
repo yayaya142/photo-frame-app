@@ -11,10 +11,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.yayaya142.photoframe.R
+import io.github.yayaya142.photoframe.data.ClockFont
 import io.github.yayaya142.photoframe.data.ClockPlace
 import io.github.yayaya142.photoframe.data.ClockSize
+import io.github.yayaya142.photoframe.data.Look
 import io.github.yayaya142.photoframe.data.Photo
-import io.github.yayaya142.photoframe.data.Prefs
 import io.github.yayaya142.photoframe.ui.Lang
 import java.time.Instant
 import java.time.LocalDate
@@ -41,7 +42,7 @@ class OverlayView(context: Context) : FrameLayout(context) {
     private val infoBox = column(taken, place)
     private var clockAtTop = false
     private var photos: List<Photo> = emptyList()
-    private lateinit var prefs: Prefs
+    private var look = Look()
 
     /** Only a faint clock, for the night. */
     var nightClock = false
@@ -52,19 +53,28 @@ class OverlayView(context: Context) : FrameLayout(context) {
         addView(topShade); addView(bottomShade); addView(clockBox); addView(infoBox)
     }
 
-    fun apply(prefs: Prefs) { this.prefs = prefs; layoutText(); refresh() }
+    fun apply(look: Look) {
+        this.look = look
+        time.typeface = when (look.font) {
+            ClockFont.THIN -> Typeface.create("sans-serif-light", Typeface.NORMAL)
+            ClockFont.CLASSIC -> resources.getFont(R.font.marcellus)
+            ClockFont.BOLD -> Typeface.create("sans-serif-black", Typeface.NORMAL)
+        }
+        date.typeface = if (look.font == ClockFont.CLASSIC) time.typeface else Typeface.create("sans-serif", Typeface.NORMAL)
+        layoutText(); refresh()
+    }
 
     fun setPhotos(photos: List<Photo>) { this.photos = photos; refresh() }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (::prefs.isInitialized) post { layoutText(); refresh() }
+        post { layoutText(); refresh() }
     }
 
     private fun layoutText() {
         if (width == 0) return
         val base = min(width, height).toFloat()
-        val clock = base * when (prefs.clockSize) { ClockSize.SMALL -> .10f; ClockSize.MEDIUM -> .15f; ClockSize.LARGE -> .23f }
+        val clock = base * when (look.size) { ClockSize.SMALL -> .10f; ClockSize.MEDIUM -> .15f; ClockSize.LARGE -> .23f }
         val small = (base * .030f).coerceIn(14 * density, 30 * density)
         time.setTextSize(0, clock)
         date.setTextSize(0, (clock * .24f).coerceAtLeast(small))
@@ -72,7 +82,7 @@ class OverlayView(context: Context) : FrameLayout(context) {
         place.setTextSize(0, small * .88f)
         shadow(time, clock * .05f); shadow(date, small * .25f); shadow(taken, small * .25f); shadow(place, small * .25f)
 
-        val place = prefs.clockPlace
+        val place = look.corner
         clockAtTop = place == ClockPlace.TOP_START || place == ClockPlace.TOP_END
         val clockEnd = place == ClockPlace.BOTTOM_END || place == ClockPlace.TOP_END
         val margin = (base * .05f).toInt()
@@ -95,15 +105,14 @@ class OverlayView(context: Context) : FrameLayout(context) {
 
     /** Called every minute at least, and with every photo. */
     fun refresh() {
-        if (!::prefs.isInitialized) return
         val now = ZonedDateTime.now()
         val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
         // On an upright screen the two photos are one above the other, and so are their dates.
         val separator = if (height > width) "\n" else "  ·  "
-        set(time, if (prefs.showClock || nightClock) now.format(DateTimeFormatter.ofPattern(pattern, locale)) else "")
-        set(date, if (prefs.showDate || nightClock) now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)) else "")
-        set(taken, if (prefs.showPhotoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString(separator) else "")
-        set(place, if (prefs.showPlace && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString(separator) else "")
+        set(time, if (look.clock || nightClock) now.format(DateTimeFormatter.ofPattern(pattern, locale)) else "")
+        set(date, if (look.date || nightClock) now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)) else "")
+        set(taken, if (look.photoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString(separator) else "")
+        set(place, if (look.place && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString(separator) else "")
         val clockOn = time.visibility == View.VISIBLE || date.visibility == View.VISIBLE
         val infoOn = taken.visibility == View.VISIBLE || place.visibility == View.VISIBLE
         topShade.visibility = if (clockOn && clockAtTop && !nightClock) VISIBLE else GONE

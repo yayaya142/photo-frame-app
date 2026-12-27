@@ -57,4 +57,14 @@ class SmallTest {
         assertEquals(.166f, Images.cropLoss(4000, 3000, 1600, 1000), .01f)
         assertTrue(Images.cropLoss(3000, 4000, 1600, 1000) > .5f)
     }
+
+    @Test fun `accents stay readable for every photo`() {
+        for (hue in 0 until 360 step 5) assertTrue("hue $hue", android.graphics.Color.luminance(io.github.yayaya142.photoframe.ui.Ambience.readable(hue.toFloat())) >= .45f)
+    }
+
+    @Test fun `the main color of a photo is found`() {
+        val sea = IntArray(1000) { if (it % 4 == 0) 0xFF808080.toInt() else 0xFF1060C0.toInt() }
+        assertEquals(213f, io.github.yayaya142.photoframe.ui.Ambience.hue(sea)!!, 12f)
+        assertEquals(null, io.github.yayaya142.photoframe.ui.Ambience.hue(IntArray(1000) { 0xFF909090.toInt() }))
+    }
 }

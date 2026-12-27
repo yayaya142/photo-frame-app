@@ -79,6 +79,10 @@ object Images {
         }
     }
 
+    /** The whole photo, small. */
+    fun small(context: Context, repo: PhotoRepository, photo: Photo, edge: Int, hardware: Boolean = false): Bitmap =
+        decode(context, repo, photo, hardware) { w, h -> Target(w, h, min(1f, edge.toFloat() / max(w, h))) }
+
     private class Target(val w: Int, val h: Int, scale: Float, val maxW: Int = Int.MAX_VALUE, val maxH: Int = Int.MAX_VALUE) {
         val outW = max(1, (w * scale).roundToInt())
         val outH = max(1, (h * scale).roundToInt())
@@ -113,6 +117,11 @@ object Images {
         val small = decode(context, repo, photo, hardware = false) { pw, ph ->
             Target(pw, ph, max(w.toFloat() / pw, h.toFloat() / ph), w, h)
         }
+        return blurred(small)
+    }
+
+    /** Consumes [small]. */
+    fun blurred(small: Bitmap): Bitmap {
         val pixels = IntArray(small.width * small.height)
         small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
         Blur.apply(pixels, small.width, small.height, radius = 7, brightness = 0.62f)

@@ -27,6 +27,8 @@ import io.github.yayaya142.photoframe.data.Transition
 import io.github.yayaya142.photoframe.local.Places
 import io.github.yayaya142.photoframe.sync.SyncState
 import io.github.yayaya142.photoframe.system.NightSchedule
+import io.github.yayaya142.photoframe.app
+import io.github.yayaya142.photoframe.ui.Ambience
 import io.github.yayaya142.photoframe.ui.Lang
 import io.github.yayaya142.photoframe.ui.message
 import java.time.LocalTime
@@ -132,7 +134,7 @@ class SlideshowController(
         // Over many minutes the motion would be invisible and only keep the tablet warm.
         slides.slideMs = minOf(prefs.intervalSec, 60) * 1000L + TRANSITION_MS
         slides.paused = false
-        overlay.apply(prefs)
+        overlay.apply(prefs.look)
         updateNight()
     }
 
@@ -377,7 +379,7 @@ class SlideshowController(
         appliedNight = state
         val dark = when {
             !state.first -> 0f
-            state.second == NightMode.DIM -> .4f
+            state.second == NightMode.DIM -> NIGHT_COVER
             else -> 1f
         }
         if (first) cover.alpha = dark else cover.animate().alpha(dark).setDuration(1200)
@@ -407,10 +409,17 @@ class SlideshowController(
 
     fun next() = send(Command.NEXT)
     fun previous() = send(Command.PREVIOUS)
+    /** The settings take their colors from the photo they were opened over. */
+    private fun prepareAmbience() {
+        val photo = slides.slide?.photos?.firstOrNull() ?: return
+        if (context.app.ambience?.photoId == photo.id) return
+        scope.launch(Dispatchers.IO) { Ambience.of(context, photo)?.let { context.app.ambience = it } }
+    }
+
     fun tap() {
         if (nightHold()) { awakeUntil = SystemClock.elapsedRealtime() + 3 * MINUTE; updateNight(); return }
         if (onTap()) return
-        if (controls.isOpen) controls.close() else controls.open()
+        if (controls.isOpen) controls.close() else { controls.open(); prepareAmbience() }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -430,9 +439,11 @@ class SlideshowController(
         root.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "PhotoFrame"
         const val MINUTE = 60_000L
+        /** How much of the light the night takes, besides the brightness of the screen. */
+        const val NIGHT_COVER = .4f
         const val TRANSITION_MS = 1400L
         const val FIRST_FADE_MS = 350L
         const val SWIPE_MS = 420L

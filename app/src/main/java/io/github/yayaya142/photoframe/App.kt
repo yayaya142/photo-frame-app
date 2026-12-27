@@ -8,6 +8,7 @@ import io.github.yayaya142.photoframe.google.AlbumClient
 import io.github.yayaya142.photoframe.sync.HttpDownload
 import io.github.yayaya142.photoframe.sync.PhotoDownload
 import io.github.yayaya142.photoframe.sync.SyncEngine
+import io.github.yayaya142.photoframe.ui.Ambience
 import io.github.yayaya142.photoframe.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,9 @@ class App : Application() {
     /** Replaced by tests before the first use of [sync], so they never touch the network. */
     internal var albumClient = AlbumClient()
     internal var photoDownload: PhotoDownload = HttpDownload
+
+    /** Colors of the screens, from the photo that was shown last. */
+    @Volatile var ambience: Ambience? = null
 
     val updater by lazy { Updater(this, prefs) }
 }

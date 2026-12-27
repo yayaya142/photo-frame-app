@@ -10,7 +10,14 @@ enum class FitMode { PAIR, BLUR, FILL }
 enum class Transition { FADE, SLIDE, ZOOM, BLACK, RANDOM, NONE }
 enum class NightMode { OFF, DIM, CLOCK, BLACK }
 enum class ClockSize { SMALL, MEDIUM, LARGE }
+enum class ClockFont { THIN, CLASSIC, BOLD }
 enum class ClockPlace { BOTTOM_START, BOTTOM_END, TOP_START, TOP_END, CENTER }
+
+/** What is written over the photos, and how. */
+data class Look(
+    val clock: Boolean = false, val date: Boolean = false, val photoDate: Boolean = false, val place: Boolean = false,
+    val font: ClockFont = ClockFont.THIN, val size: ClockSize = ClockSize.MEDIUM, val corner: ClockPlace = ClockPlace.BOTTOM_START,
+)
 
 /** Where the photos come from. [value] is a link, an album id or a folder address. */
 data class Source(val type: SourceType, val value: String, val title: String) {
@@ -45,8 +52,11 @@ class Prefs(context: Context) {
     var showDate by bool(true)
     var showPhotoDate by bool(true)
     var showPlace by bool(true)
+    var clockFont by enum(ClockFont.THIN)
     var clockSize by enum(ClockSize.MEDIUM)
     var clockPlace by enum(ClockPlace.BOTTOM_START)
+
+    val look get() = Look(showClock, showDate, showPhotoDate, showPlace, clockFont, clockSize, clockPlace)
 
     var cacheMb by int(2048)
 
@@ -54,7 +64,6 @@ class Prefs(context: Context) {
     var nightStartMin by int(23 * 60)
     var nightEndMin by int(7 * 60)
     var startOnBoot by bool(false)
-    /** "" follows the system. */
 
     var lastSyncOk by long(0)
     var lastSyncTry by long(0)

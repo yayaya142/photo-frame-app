@@ -43,6 +43,8 @@ class SlideView(context: Context) : View(context) {
     private var transitionMs = 0L
     private var pausedAt = 0L
 
+    /** False where several views share the same photos, as the previews do. */
+    var ownsFrames = true
     var motion = true
     /** How long the motion of one slide lasts. */
     var slideMs = 15_000L
@@ -55,7 +57,7 @@ class SlideView(context: Context) : View(context) {
 
     /** @param direction 1 when the new slide comes from the right, -1 from the left. */
     fun show(slide: Slide, transition: Transition, durationMs: Long, direction: Int = 1) {
-        previous?.recycle()
+        previous?.drop()
         previous = current
         current = slide.also { it.startedAt = now() }
         this.transition = transition
@@ -69,7 +71,7 @@ class SlideView(context: Context) : View(context) {
 
     fun clear() {
         dropPrevious()
-        current?.recycle()
+        current?.drop()
         current = null
         invalidate()
     }
@@ -85,7 +87,8 @@ class SlideView(context: Context) : View(context) {
 
     private fun now() = if (paused) pausedAt else clock()
 
-    private fun dropPrevious() { previous?.recycle(); previous = null }
+    private fun Slide.drop() { if (ownsFrames) recycle() }
+    private fun dropPrevious() { previous?.drop(); previous = null }
 
     override fun onDraw(canvas: Canvas) {
         val slide = current ?: return
