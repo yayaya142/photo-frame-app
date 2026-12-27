@@ -224,7 +224,7 @@ class SetupActivity : ComponentActivity() {
         FrameLayout(this).apply {
             background = kit.shape(kit.ambience.accent and 0x00FFFFFF or 0x2E000000, 16)
             addView(kit.icon(icon), FrameLayout.LayoutParams(kit.dp(28), kit.dp(28), Gravity.CENTER))
-            layoutParams = LinearLayout.LayoutParams(kit.dp(56), kit.dp(56))
+            layoutParams = LinearLayout.LayoutParams(kit.dp(52), kit.dp(52))
         },
     ) {
         addView(
@@ -232,7 +232,7 @@ class SetupActivity : ComponentActivity() {
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = kit.dp(18) },
         )
         background = kit.pressable(kit.color(R.color.card), 18)
-        setPadding(kit.dp(18), kit.dp(14), kit.dp(18), kit.dp(14))
+        setPadding(kit.dp(18), kit.dp(12), kit.dp(18), kit.dp(12))
         isFocusable = true
         setOnClickListener { onClick() }
     }

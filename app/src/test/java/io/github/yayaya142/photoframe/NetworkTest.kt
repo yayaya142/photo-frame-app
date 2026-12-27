@@ -44,6 +44,15 @@ class NetworkTest : ScreenTestBase() {
             override fun close() = Unit
         }
     }
+    /** With three-button navigation a 1280x800 tablet leaves this much. */
+    @org.robolectric.annotation.Config(qualifiers = "w1280dp-h690dp-land-mdpi")
+    @Test fun `every kind of source is visible without scrolling`() {
+        val a = Robolectric.buildActivity(SetupActivity::class.java).setup().visible(); pass(500)
+        val scroll = a.get().findViewById<android.view.View>(R.id.page_scroll)
+        assertFalse("the first screen scrolls", scroll.canScrollVertically(1))
+        a.destroy()
+    }
+
     private fun sync(): SyncError? = runBlocking { app.sync.sync() }
 
     @Test fun `addresses are understood however they are written`() {

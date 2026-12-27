@@ -5,7 +5,7 @@
     <string name="welcome_text">Choose where the photos come from. You only do this once: from then on, opening the app starts the slideshow.</string>
     <string name="change_title">Change photo source</string>
     <string name="picked_title">My Google Photos</string>
-    <string name="picked_text">Private. Choose from your own albums, with the Google account on this tablet. New photos are added by you.</string>
+    <string name="picked_text">Private. You choose the photos and add new ones.</string>
     <string name="picked_step1">Sign in to the Google Photos app on this tablet, with backup turned on.</string>
     <string name="picked_step2">Tap “Choose photos”, open Albums, and select the photos you want. Come back any time to add more.</string>
     <string name="picked_step2_old">On Android 11, “Choose photos” shows only what is stored on the tablet. For photos in the cloud, use step 3.</string>
@@ -58,7 +58,7 @@
     <string name="err_not_approved">Google refused: the Ambient API is not enabled for your project, or Google has not approved it yet. Saved photos keep playing.</string>
     <string name="err_no_albums">No albums are chosen for this frame in Google Photos. Nothing was deleted.</string>
     <string name="net_title">Network folder</string>
-    <string name="net_text">Private. A shared folder on a computer or network drive at home. New photos appear by themselves.</string>
+    <string name="net_text">Private. A shared folder at home, updates by itself.</string>
     <string name="net_help">Enter the shared folder and a user who may open it. Folders inside it are included.</string>
     <string name="net_address">Folder, such as 192.168.1.20/Photos</string>
     <string name="net_user">User name</string>
@@ -75,9 +75,9 @@
     <string name="err_net_denied">The network folder did not accept the user name or password. Tap Change to enter them again. Saved photos keep playing.</string>
     <string name="err_net_missing">The network folder is no longer there. Nothing was deleted.</string>
     <string name="google_title">Shared album link</string>
-    <string name="google_text">Updates by itself when photos are added to the album. Only people who have the link can see it.</string>
+    <string name="google_text">Updates by itself. Anyone with the link can see it.</string>
     <string name="device_title">Album on this tablet</string>
-    <string name="device_text">Photos that are already stored here, including new ones as they are added.</string>
+    <string name="device_text">Photos stored here, including new ones.</string>
     <string name="link_title">Album link</string>
     <string name="link_step1">In Google Photos, open the album and tap Share.</string>
     <string name="link_step2">Choose “Create link” and copy it.</string>

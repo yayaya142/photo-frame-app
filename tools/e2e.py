@@ -5,7 +5,7 @@ e2e.py app.apk outdir           the whole app
 e2e.py old.apk outdir update    updating from an older published release with the button in the settings
 e2e.py app.apk outdir soak 150  the slideshow left alone for 150 minutes, a new photo every five seconds
 """
-import io, os, re, subprocess, sys, time, urllib.request
+import io, os, re, shutil, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 
@@ -262,7 +262,7 @@ def network_folder():
     """A real Samba server on this machine, which the emulator sees as 10.0.2.2. NAS is the folder it shares."""
     nas = os.environ.get("NAS")
     if not nas: print("No network folder here"); return
-    def add(i): open(f"{nas}/net{i}.jpg", "wb").write(paint(i, 2400, 1600))
+    def add(i): shutil.copy(paint(i, 2400, 1600), f"{nas}/net{i}.jpg")
     for i in range(3): add(i)
     def fill(values):
         for i, value in enumerate(values):
@@ -293,16 +293,16 @@ def google_sign_in():
     open("client.json", "w").write(client); adb("push", "client.json", "/sdcard/Download/client_secret_test.json"); scan(); time.sleep(2)
     sh(f"am start -n {PKG}/.ui.{SETUP}"); on(SETUP); tap_text("My Google Photos"); tap_text("Sync my albums automatically"); time.sleep(2); grab("16-account")
     tap_text("Choose the client file"); time.sleep(4); grab("17-client-file")
-    for attempt in range(4):
+    for attempt in range(3):
         rows = [n.get("bounds") for n in nodes() if n.get("text") == "client_secret_test.json"]
         if not rows: time.sleep(2); continue
-        x1, y1, x2, y2 = map(int, re.findall(r"\d+", rows[0])); adb("logcat", "-c")
-        # The middle of the name, its first letters, a long press, and the keyboard.
-        if attempt < 3: x = (x1 + x2) // 2 if attempt == 0 else x1 + 40; sh(f"input swipe {x} {(y1 + y2) // 2} {x} {(y1 + y2) // 2} {[60, 90, 900][attempt]}")
-        else: sh("input keyevent 61 61 61 61 20 66")
-        if on(SETUP, 6): print(f"File chosen at attempt {attempt}, row {rows[0]}"); break
-        grab(f"17-attempt-{attempt}")
-        print(f"Attempt {attempt} at {rows[0]} of {size()}: {top()}", *[l for l in adb("logcat", "-d").splitlines() if "ocument" in l or "input" in l.lower() or PKG in l][-15:], sep="\n", flush=True)
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", rows[0])); x, y = (x1 + x2) // 2, (y1 + y2) // 2
+        # Before Android 12 "input tap" does not say that it is a finger, and the file list ignores
+        # it. The emulator's own touch screen does.
+        if API < 31: adb("emu", "event", "mouse", str(x), str(y), "0", "1"); time.sleep(.1); adb("emu", "event", "mouse", str(x), str(y), "0", "0")
+        else: sh(f"input tap {x} {y}")
+        if on(SETUP, 6): break
+        print(f"Tap {attempt} at {rows[0]} did not choose the file: {top()}", flush=True); grab(f"17-attempt-{attempt}")
     offered = tap_text("Sign in with Google", seconds=15)
     ok("the client file is accepted", offered, "" if offered else str(texts())[:300])
     if offered:
