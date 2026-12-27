@@ -43,11 +43,21 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
         LibraryStats(list.count { !it.hidden }, list.count { it.ready }, list.count { it.hidden }, list.sumOf { it.bytes })
     }
 
-    /** Next photo of the shuffle, marked as shown. */
+    private fun taste() = Taste(prefs.order, prefs.favoritesOften, prefs.onThisDay)
+
+    /** Begins at the start, as one expects after choosing another order. */
+    @Synchronized
+    fun restartRound() {
+        val key = ensureLoaded() ?: return
+        db.newRound(key)
+        photos.replaceAll { _, p -> if (p.shown) p.copy(shown = false) else p }
+    }
+
+    /** Next photo of the slideshow, marked as shown. */
     @Synchronized
     fun next(skip: Set<String>): Photo? {
         val key = ensureLoaded() ?: return null
-        return when (val pick = deck.next(photos.values, skip)) {
+        return when (val pick = deck.next(photos.values, skip, taste())) {
             ShuffleDeck.Pick.Nothing -> null
             is ShuffleDeck.Pick.Show -> {
                 if (pick.startsNewRound) {
@@ -62,7 +72,7 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
     @Synchronized
     fun partner(first: Photo, skip: Set<String>, matches: (Photo) -> Boolean): Photo? {
         ensureLoaded() ?: return null
-        return deck.partner(first, photos.values, skip, matches)?.let { markShown(it.id) }
+        return deck.partner(first, photos.values, skip, taste(), matches)?.let { markShown(it.id) }
     }
 
     private fun markShown(id: String): Photo? = change(id) { it.copy(shown = true, lastShown = System.currentTimeMillis()) }
@@ -76,6 +86,9 @@ class PhotoRepository(context: Context, private val prefs: Prefs, private val de
         ids.forEach { id -> change(id) { it.copy(hidden = hidden) } }
         notifyChanged()
     }
+
+    @Synchronized
+    fun setFavorite(ids: Collection<String>, favorite: Boolean) = ids.forEach { id -> change(id) { it.copy(favorite = favorite) } }
 
     @Synchronized
     fun unhideAll() = setHidden(all().filter { it.hidden }.map { it.id }, false)

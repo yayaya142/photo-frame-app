@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.android.application) }
 
 // The single place where the version lives. Tag a release as v<appVersion>.
-val appVersion = "1.1.0"
+val appVersion = "2.0.0"
 val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
 
 // The signing key is never in the repository; it arrives through the environment.
@@ -67,6 +67,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
             it.environment("LC_ALL", "C.UTF-8") // For files with Hebrew names.
             // Robolectric would fetch these by itself, past Gradle's verification.
             it.dependsOn(testAndroid)

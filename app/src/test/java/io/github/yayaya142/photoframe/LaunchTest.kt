@@ -216,10 +216,11 @@ class LaunchTest : ScreenTestBase() {
             val count = choices(a.get().window.decorView).size
             for (i in 0 until count) {
                 val choice = choices(a.get().window.decorView).getOrNull(i) ?: continue
-                choice.performClick()
+                // Where several can be chosen, a second tap takes the choice away again.
+                if (!choice.isSelected) choice.performClick()
                 pass(50)
                 assertTrue("choice $i is marked", choice.isSelected)
-                states += app.prefs.look.toString() + app.prefs.fit + app.prefs.transition + app.prefs.intervalSec + app.prefs.cacheMb
+                states += app.prefs.look.toString() + app.prefs.fit + app.prefs.transitions + app.prefs.motions + app.prefs.order + app.prefs.tone + app.prefs.intervalSec + app.prefs.cacheMb
             }
             assertTrue("$count choices, ${states.size} states", states.size > 15)
             return count

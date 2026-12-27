@@ -26,19 +26,24 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.yayaya142.photoframe.BuildConfig
 import io.github.yayaya142.photoframe.R
 import io.github.yayaya142.photoframe.app
+import io.github.yayaya142.photoframe.data.Border
 import io.github.yayaya142.photoframe.data.ClockFont
 import io.github.yayaya142.photoframe.data.ClockPlace
 import io.github.yayaya142.photoframe.data.ClockSize
 import io.github.yayaya142.photoframe.data.FitMode
 import io.github.yayaya142.photoframe.data.Look
+import io.github.yayaya142.photoframe.data.Motion
+import io.github.yayaya142.photoframe.data.MotionStrength
 import io.github.yayaya142.photoframe.data.NightMode
+import io.github.yayaya142.photoframe.data.Order
 import io.github.yayaya142.photoframe.data.SourceType
+import io.github.yayaya142.photoframe.data.Tone
 import io.github.yayaya142.photoframe.data.Transition
 import io.github.yayaya142.photoframe.show.MiniScreen
 import io.github.yayaya142.photoframe.show.SlideshowActivity
-import io.github.yayaya142.photoframe.show.SlideshowController
 import io.github.yayaya142.photoframe.sync.SyncState
-import io.github.yayaya142.photoframe.ui.Previews.Companion.resolve
+import io.github.yayaya142.photoframe.sync.SyncWorker
+import io.github.yayaya142.photoframe.system.Kiosk
 import io.github.yayaya142.photoframe.update.UpdateState
 import java.text.NumberFormat
 import java.time.LocalTime
@@ -64,6 +69,7 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        app.leftSlideshow = true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (prefs.source == null) { // Opened from Android's screen saver settings before the first setup.
             startActivity(Intent(this, SetupActivity::class.java)); finish(); return
@@ -107,7 +113,7 @@ class SettingsActivity : ComponentActivity() {
         kit = Kit(this, app.ambience ?: Ambience.default)
         previews = Previews(this)
         live.clear()
-        setContentView(kit.page(pane(), kit.column(slideshow(), info(), night(), storage(), device(), about()).apply {
+        setContentView(kit.page(pane(), kit.column(slideshow(), effects(), info(), night(), storage(), device(), about()).apply {
             // The first section needs no line above it.
             (getChildAt(0) as ViewGroup).getChildAt(0).visibility = View.GONE
             (getChildAt(0) as ViewGroup).getChildAt(1).setPadding(0, 0, 0, kit.dp(6))
@@ -151,11 +157,21 @@ class SettingsActivity : ComponentActivity() {
     /** By turns a photo that fits the screen and one that does not, which is where the choices differ. */
     private fun playHero(screen: MiniScreen, s: Samples) {
         val n = heroRound++
-        val style = prefs.transition.resolve(n)
+        val style = tried ?: prefs.transitions.toList().let { it[n % it.size] }
+        tried = null
         screen.slides.motion = prefs.motion
-        screen.slides.slideMs = Previews.PACE_MS + SlideshowController.TRANSITION_MS
-        screen.show(if (n % 2 == 0) s.full(n / 2) else s.odd(prefs.fit, n / 2), style, if (style == Transition.NONE) 0 else SlideshowController.TRANSITION_MS)
+        screen.slides.motions = triedMotion?.let(::setOf) ?: prefs.motions
+        triedMotion = null
+        screen.slides.strength = prefs.motionStrength
+        screen.slides.border = prefs.border
+        screen.slides.tone = prefs.tone
+        screen.slides.slideMs = Previews.PACE_MS + prefs.transitionMs
+        screen.show(if (n % 2 == 0) s.full(n / 2) else s.odd(prefs.fit, n / 2), style, if (style == Transition.NONE) 0 else prefs.transitionMs.toLong())
     }
+
+    /** What was just touched is shown next, even when others are chosen as well. */
+    private var tried: Transition? = null
+    private var triedMotion: Motion? = null
 
     private fun showNow(odd: Boolean? = null) {
         if (odd != null && (heroRound % 2 == 1) != odd) heroRound++
@@ -244,33 +260,111 @@ class SettingsActivity : ComponentActivity() {
             thumb = { fit -> previews.still(radius, ::Look) { it.odd(fit) } },
         ) { prefs.fit = it; showNow(odd = true) },
         kit.gallery(
-            getString(R.string.transition),
-            listOf(
-                Transition.FADE to R.string.tr_fade, Transition.SLIDE to R.string.tr_slide, Transition.ZOOM to R.string.tr_zoom,
-                Transition.BLACK to R.string.tr_black, Transition.RANDOM to R.string.tr_random, Transition.NONE to R.string.tr_none,
-            ).map { it.first to getString(it.second) },
-            prefs.transition, columns = 3,
-            thumb = { transition ->
-                previews.moving(radius, ::Look) { screen, s, n ->
-                    val style = transition.resolve(n)
-                    screen.show(s.full(n), style, if (style == Transition.NONE) 0 else SlideshowController.TRANSITION_MS)
-                }
-            },
-        ) { prefs.transition = it; showNow() },
-        kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it; showNow() },
+            getString(R.string.border),
+            listOf(Border.NONE to getString(R.string.border_none), Border.ROUNDED to getString(R.string.border_rounded), Border.MAT to getString(R.string.border_mat)),
+            prefs.border, columns = 3,
+            thumb = { border -> previews.still(radius, ::Look) { it.odd(prefs.fit) }.apply { slides.border = border } },
+        ) { prefs.border = it; showNow() },
+        kit.gallery(
+            getString(R.string.tone),
+            listOf(Tone.NATURAL to R.string.tone_natural, Tone.WARM to R.string.tone_warm, Tone.SOFT to R.string.tone_soft, Tone.SEPIA to R.string.tone_sepia, Tone.BLACK_WHITE to R.string.tone_bw).map { it.first to getString(it.second) },
+            prefs.tone, columns = 5,
+            thumb = { tone -> previews.still(radius, ::Look) { it.full(0) }.apply { slides.tone = tone } },
+        ) { prefs.tone = it; showNow() },
         kit.steps(
             getString(R.string.interval),
             listOf(5, 10, 15, 30, 60, 300, 900, 1800).map { Kit.Stop(it, if (it < 60) getString(R.string.seconds, it) else getString(R.string.minutes, it / 60), spoken = duration(it)) },
             prefs.intervalSec, { getString(R.string.per_hour, duration(it), 3600 / it) },
         ) { prefs.intervalSec = it },
+        order(),
     )
+
+    private fun order(): View {
+        val names = prefs.sourceType == SourceType.NETWORK
+        val often = kit.column(
+            kit.toggle(getString(R.string.on_this_day), getString(R.string.on_this_day_text), prefs.onThisDay) { prefs.onThisDay = it },
+            kit.toggle(getString(R.string.favorites_often), getString(R.string.favorites_text), prefs.favoritesOften) { prefs.favoritesOften = it },
+        )
+        fun show() { often.visibility = if (prefs.order == Order.SHUFFLE || prefs.order == Order.NEW_OFTEN) View.VISIBLE else View.GONE }
+        show()
+        return kit.column(
+            kit.choices(
+                getString(R.string.order),
+                listOfNotNull(
+                    Kit.Choice(Order.SHUFFLE, getString(R.string.order_shuffle), getString(R.string.order_shuffle_text)),
+                    Kit.Choice(Order.NEW_OFTEN, getString(R.string.order_new), getString(R.string.order_new_text)),
+                    Kit.Choice(Order.NEWEST, getString(R.string.order_newest), getString(R.string.order_newest_text)),
+                    Kit.Choice(Order.OLDEST, getString(R.string.order_oldest), getString(R.string.order_oldest_text)),
+                    if (names) Kit.Choice(Order.NAME, getString(R.string.order_name), getString(R.string.order_name_text)) else null,
+                ),
+                prefs.order,
+            ) { if (prefs.order != it) { prefs.order = it; app.repo.restartRound(); show() } },
+            often,
+        )
+    }
+
+    // ---- Transitions and motion ----
+
+    private fun effects(): View {
+        val moving = kit.column(
+            kit.manyOf(
+                getString(R.string.motions),
+                listOf(
+                    Motion.ZOOM_IN to R.string.mo_in, Motion.ZOOM_OUT to R.string.mo_out, Motion.SIDE to R.string.mo_side, Motion.RISE to R.string.mo_rise,
+                    Motion.DIAGONAL to R.string.mo_diagonal, Motion.BREATHE to R.string.mo_breathe, Motion.FLOAT to R.string.mo_float,
+                ).map { it.first to getString(it.second) },
+                prefs.motions, columns = 4,
+                describe = { resources.getQuantityString(R.plurals.take_turns, it, it) },
+                thumb = { motion ->
+                    previews.moving(radius, ::Look) { screen, s, n ->
+                        screen.slides.motion = true
+                        screen.slides.motions = setOf(motion)
+                        // In three seconds and this small, only a clear movement can be told from the others.
+                        screen.slides.strength = MotionStrength.LIVELY
+                        screen.slides.slideMs = Previews.PACE_MS
+                        screen.show(s.full(n / 2), if (n % 2 == 0) Transition.FADE else Transition.NONE, 500)
+                    }
+                },
+            ) { now, touched -> prefs.motions = now; triedMotion = touched?.takeIf { it in now }; showNow(odd = false) },
+            kit.steps(
+                getString(R.string.strength),
+                listOf(MotionStrength.SUBTLE to R.string.strength_subtle, MotionStrength.GENTLE to R.string.strength_gentle, MotionStrength.LIVELY to R.string.strength_lively).map { Kit.Stop(it.first, getString(it.second)) },
+                prefs.motionStrength, { getString(R.string.strength_text) },
+            ) { prefs.motionStrength = it; showNow(odd = false) },
+        )
+        fun show() { moving.visibility = if (prefs.motion) View.VISIBLE else View.GONE }
+        show()
+        return kit.section(
+            getString(R.string.section_effects),
+            kit.manyOf(
+                getString(R.string.transition),
+                listOf(
+                    Transition.FADE to R.string.tr_fade, Transition.SLIDE to R.string.tr_slide, Transition.PUSH to R.string.tr_push, Transition.RISE to R.string.tr_rise,
+                    Transition.ZOOM to R.string.tr_zoom, Transition.WIPE to R.string.tr_wipe, Transition.CIRCLE to R.string.tr_circle, Transition.DOORS to R.string.tr_doors,
+                    Transition.BLINDS to R.string.tr_blinds, Transition.FLIP to R.string.tr_flip, Transition.BLACK to R.string.tr_black, Transition.NONE to R.string.tr_none,
+                ).map { it.first to getString(it.second) },
+                prefs.transitions, columns = 4, alone = Transition.NONE,
+                describe = { if (it == 0) getString(R.string.transition_none) else resources.getQuantityString(R.plurals.take_turns, it, it) },
+                thumb = { transition ->
+                    previews.moving(radius, ::Look) { screen, s, n -> screen.show(s.full(n), transition, if (transition == Transition.NONE) 0 else prefs.transitionMs.toLong()) }
+                },
+            ) { now, touched -> prefs.transitions = now; tried = touched?.takeIf { it in now }; showNow() },
+            kit.steps(
+                getString(R.string.speed),
+                listOf(800 to R.string.speed_quick, 1400 to R.string.speed_normal, 2500 to R.string.speed_slow).map { Kit.Stop(it.first, getString(it.second)) },
+                prefs.transitionMs, { getString(R.string.speed_text, it / 1000f) },
+            ) { prefs.transitionMs = it; showNow() },
+            kit.toggle(getString(R.string.motion), getString(R.string.motion_text), prefs.motion) { prefs.motion = it; show(); showNow() },
+            moving,
+        )
+    }
 
     private fun duration(seconds: Int) = if (seconds < 60) getString(R.string.seconds_long, seconds) else resources.getQuantityString(R.plurals.minutes_long, seconds / 60, seconds / 60)
 
     // ---- Clock and details ----
 
     /** Clock and date as they are set, with one thing changed. */
-    private fun clockLook(change: Look.() -> Look): () -> Look = { prefs.look.copy(clock = true, photoDate = false, place = false).change() }
+    private fun clockLook(change: Look.() -> Look): () -> Look = { prefs.look.copy(clock = true, photoDate = false, place = false, folder = false).change() }
 
     private fun info() = kit.section(
         getString(R.string.section_info),
@@ -299,7 +393,9 @@ class SettingsActivity : ComponentActivity() {
         kit.toggle(getString(R.string.show_date), null, prefs.showDate) { prefs.showDate = it; changed() },
         kit.toggle(getString(R.string.show_photo_date), null, prefs.showPhotoDate) { prefs.showPhotoDate = it; changed() },
         kit.toggle(getString(R.string.show_place), getString(R.string.show_place_text), prefs.showPlace) { prefs.showPlace = it; changed() },
-    )
+    ).apply {
+        if (prefs.sourceType == SourceType.NETWORK) addView(kit.toggle(getString(R.string.show_folder), getString(R.string.show_folder_text), prefs.showFolder) { prefs.showFolder = it; changed() })
+    }
 
     // ---- Night ----
 
@@ -321,7 +417,7 @@ class SettingsActivity : ComponentActivity() {
                 prefs.nightMode, columns = 4,
                 describe = { if (it == NightMode.CLOCK || it == NightMode.BLACK) getString(R.string.night_text) else "" },
                 thumb = { mode ->
-                    val look: () -> Look = if (mode == NightMode.BLACK) ::Look else { { prefs.look.copy(photoDate = false, place = false) } }
+                    val look: () -> Look = if (mode == NightMode.BLACK) ::Look else { { prefs.look.copy(photoDate = false, place = false, folder = false) } }
                     previews.still(radius, look) { it.full(1) }.apply {
                         overlay.nightClock = mode == NightMode.CLOCK
                         // The preview cannot turn the screen down, so it shows darker photos instead.
@@ -346,6 +442,11 @@ class SettingsActivity : ComponentActivity() {
     // ---- Storage ----
 
     private fun storage(): View {
+        val check = kit.steps(
+            getString(R.string.check_every),
+            listOf(60 to R.string.check_hour, 360 to R.string.check_quarter, 1440 to R.string.check_day, 0 to R.string.check_never).map { Kit.Stop(it.first, getString(it.second)) },
+            prefs.checkEvery, { getString(if (it == 0) R.string.check_never_text else R.string.check_text) },
+        ) { prefs.checkEvery = it; SyncWorker.schedule(applicationContext) }
         val hidden = kit.item(getString(R.string.hidden_photos, 0), end = kit.button(getString(R.string.show_again), primary = false) { app.repo.unhideAll(); refresh() })
         live += {
             val count = app.repo.stats().hidden
@@ -363,8 +464,8 @@ class SettingsActivity : ComponentActivity() {
             },
             prefs.cacheMb, { getString(R.string.cache_text) + "\n" + getString(R.string.free_space, free) },
         ) { prefs.cacheMb = it; app.sync.requestTopUp() }
-        if (!prefs.sourceType.synced) limit.visibility = View.GONE
-        return kit.section(getString(R.string.section_storage), limit, hidden).also { section ->
+        if (!prefs.sourceType.synced) { limit.visibility = View.GONE; check.visibility = View.GONE }
+        return kit.section(getString(R.string.section_storage), check, limit, hidden).also { section ->
             // For device albums only the hidden photos are left here, and often there are none.
             live += { section.visibility = if (limit.visibility == View.GONE && hidden.visibility == View.GONE) View.GONE else View.VISIBLE }
         }
@@ -376,14 +477,20 @@ class SettingsActivity : ComponentActivity() {
         val bootDetail = kit.text(getString(R.string.boot_missing), 14f, R.color.danger).apply { setPadding(0, 0, 0, kit.dp(12)) }
         bootDetail.setOnClickListener { askOverlay() }
         live += { bootDetail.visibility = if (prefs.startOnBoot && !Settings.canDrawOverlays(this)) View.VISIBLE else View.GONE }
-        return kit.section(
-            getString(R.string.section_device),
+        val boot = kit.column(
             kit.toggle(getString(R.string.start_on_boot), getString(R.string.boot_text), prefs.startOnBoot) {
                 prefs.startOnBoot = it
                 if (it && !Settings.canDrawOverlays(this)) askOverlay()
                 refresh()
             },
             bootDetail,
+        )
+        fun show() { boot.visibility = if (Kiosk.isInCharge(this)) View.GONE else View.VISIBLE }
+        show()
+        return kit.section(
+            getString(R.string.section_device),
+            kit.toggle(getString(R.string.kiosk), getString(R.string.kiosk_text), prefs.kiosk) { prefs.kiosk = it; show() }.apply { if (!Kiosk.isInstalled(context)) visibility = View.GONE },
+            boot,
             kit.item(getString(R.string.screensaver), kit.detail(getString(R.string.screensaver_text))) { open(Intent(Settings.ACTION_DREAM_SETTINGS)) },
         )
     }

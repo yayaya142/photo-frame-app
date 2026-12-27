@@ -18,6 +18,8 @@
 
     <queries>
         <package android:name="com.google.android.apps.photos" />
+        <!-- To leave the screen to it when it is installed. -->
+        <package android:name="com.officepanel.kiosk" />
     </queries>
 
     <application
@@ -70,6 +72,8 @@
             android:exported="true"
             android:permission="android.permission.WRITE_SECURE_SETTINGS"
             tools:ignore="ExportedActivity" />
+
+        <activity android:name=".system.NudgeActivity" android:excludeFromRecents="true" android:exported="false" android:theme="@android:style/Theme.NoDisplay" />
 
         <service
             android:name=".system.FrameDream"

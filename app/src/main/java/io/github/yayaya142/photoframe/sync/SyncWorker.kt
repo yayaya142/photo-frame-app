@@ -11,21 +11,27 @@ import androidx.work.WorkerParameters
 import io.github.yayaya142.photoframe.app
 import java.util.concurrent.TimeUnit
 
-/** Keeps the album fresh while the app is closed. */
+/** Keeps the album fresh while the slideshow is not on the screen. */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        applicationContext.app.sync.sync()
+        val app = applicationContext.app
+        // The slideshow may have looked a moment ago.
+        if (app.prefs.checkEvery > 0 && app.sync.isDue(app.prefs.checkEvery * 45_000L)) app.sync.sync()
         return Result.success() // The next period is the retry; the error is kept for the settings.
     }
 
     companion object {
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
-                .setInitialDelay(6, TimeUnit.HOURS)
+            if (!WorkManager.isInitialized()) return // Only in unit tests.
+            val work = WorkManager.getInstance(context)
+            val every = context.app.prefs.checkEvery.toLong()
+            if (every == 0L) { work.cancelUniqueWork("sync"); return }
+            val request = PeriodicWorkRequestBuilder<SyncWorker>(every, TimeUnit.MINUTES)
+                .setInitialDelay(every, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.KEEP, request)
+            // Updating keeps the time that already passed.
+            work.enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.UPDATE, request)
         }
     }
 }

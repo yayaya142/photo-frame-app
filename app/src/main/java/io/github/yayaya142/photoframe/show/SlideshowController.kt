@@ -26,13 +26,14 @@ import io.github.yayaya142.photoframe.data.SourceType
 import io.github.yayaya142.photoframe.data.Transition
 import io.github.yayaya142.photoframe.local.Places
 import io.github.yayaya142.photoframe.sync.SyncState
+import io.github.yayaya142.photoframe.system.Kiosk
 import io.github.yayaya142.photoframe.system.NightSchedule
-import io.github.yayaya142.photoframe.app
 import io.github.yayaya142.photoframe.ui.Ambience
 import io.github.yayaya142.photoframe.ui.Lang
 import io.github.yayaya142.photoframe.ui.message
 import java.time.LocalTime
 import kotlin.math.abs
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +73,16 @@ class SlideshowController(
     private val controls = ControlsView(
         context,
         onPrevious = { send(Command.PREVIOUS) }, onPlayPause = ::togglePause, onNext = { send(Command.NEXT) },
-        onHide = ::hideCurrent, onSettings = onSettings,
+        onFavorite = ::toggleFavorite, onHide = ::hideCurrent, onSettings = onSettings,
     )
+
+    private val viewer = PhotoViewer(context, onClosed = ::viewerClosed, onTouched = ::keepViewer)
+    /** The photo that was opened large. */
+    private var viewing: String? = null
+    private val leaveViewer = Runnable { viewer.close() }
+    /** Another app looks after the screen and its brightness. */
+    private var kiosk = false
+    private var lastTransition: Transition? = null
 
     private var job: Job? = null
     private var commands = Channel<Command>(Channel.UNLIMITED)
@@ -91,7 +100,7 @@ class SlideshowController(
     init {
         root.keepScreenOn = true
         root.setBackgroundColor(Color.BLACK)
-        for (v in listOf(slides, cover, overlay, waiting, controls)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        for (v in listOf(slides, viewer, cover, overlay, waiting, controls)) root.addView(v, FrameLayout.LayoutParams(-1, -1))
         listenToTouch()
         slides.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             // Turning the tablet changes which photos fit together, so the slide is built again.
@@ -120,6 +129,7 @@ class SlideshowController(
         job = scope.launch {
             launch { tick() }
             launch { keepSynced() }
+            launch { sync.arrived.collect(::welcome) }
             if (prefs.sourceType == SourceType.DEVICE_ALBUM) launch { watchDevice() }
             while (slides.width == 0 || slides.height == 0) delay(8)
             play()
@@ -129,6 +139,8 @@ class SlideshowController(
     fun stop() {
         job?.cancel()
         job = null
+        viewing = null
+        viewer.close(slowly = false)
         controls.close()
         discardPrepared()
     }
@@ -143,9 +155,15 @@ class SlideshowController(
         paused = false
         controls.setPaused(false)
         controls.place(atBottom = prefs.clockPlace == ClockPlace.TOP_START || prefs.clockPlace == ClockPlace.TOP_END)
+        kiosk = Kiosk.isInCharge(context)
         slides.motion = prefs.motion
+        slides.motions = prefs.motions
+        slides.strength = prefs.motionStrength
+        slides.border = prefs.border
+        slides.tone = prefs.tone
+        viewer.colors = SlideView.filterOf(prefs.tone)
         // Over many minutes the motion would be invisible and only keep the tablet warm.
-        slides.slideMs = minOf(prefs.intervalSec, 60) * 1000L + TRANSITION_MS
+        slides.slideMs = minOf(prefs.intervalSec, 60) * 1000L + prefs.transitionMs
         slides.paused = false
         overlay.apply(prefs.look)
         updateNight()
@@ -202,18 +220,24 @@ class SlideshowController(
                 }
                 if (command == Command.NEXT) { style = Transition.SLIDE; length = SWIPE_MS }
                 else if (command == null) {
-                    style = prefs.transition.let { if (it == Transition.RANDOM) RANDOM_CHOICES.random() else it }
-                    length = if (style == Transition.NONE) 0 else TRANSITION_MS
+                    style = nextTransition()
+                    length = if (style == Transition.NONE) 0 else prefs.transitionMs.toLong()
                 }
             }
             direction = 1
         }
     }
 
+    /** Takes turns at random, never the same twice. */
+    private fun nextTransition(): Transition = prefs.transitions.let { all ->
+        (all - setOfNotNull(lastTransition)).ifEmpty { all }.random().also { lastTransition = it }
+    }
+
     private fun display(slide: Slide, transition: Transition, ms: Long, direction: Int) {
         waiting.visibility = View.GONE
         slides.show(slide, transition, ms, direction)
         overlay.setPhotos(slide.photos)
+        showHeart()
         findPlaces(slide)
         if (stored == 0) slides.post {
             Log.i(TAG, "First photo ${SystemClock.uptimeMillis() - startedAt} ms after opening, ${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()} ms after process start")
@@ -313,7 +337,7 @@ class SlideshowController(
                 }
                 slide.photos.map { repo.get(it.id) ?: it }
             }
-            if (slides.slide === slide) overlay.setPhotos(photos)
+            if (slides.slide === slide && viewing == null) overlay.setPhotos(photos)
         }
     }
 
@@ -359,12 +383,17 @@ class SlideshowController(
     /** The first photo never waits for this. */
     private suspend fun keepSynced() {
         delay(1500)
-        if (sync.isDue(2 * MINUTE)) sync.request()
         while (true) {
+            val every = prefs.checkEvery
+            // After a failure it tries again sooner, but a server that is off all night is not asked every minute.
+            val wait = if (prefs.lastSyncError.isEmpty()) every else minOf(every, if (every > 6 * 60) 60 else 10)
+            if (every > 0 && sync.isDue(wait * MINUTE)) sync.request()
             delay(MINUTE)
-            val every = if (prefs.lastSyncError.isEmpty()) 60 * MINUTE else 10 * MINUTE
-            if (sync.isDue(every)) sync.request()
         }
+    }
+
+    private fun welcome(count: Int) {
+        if (count > 0 && viewing == null && !nightHold()) controls.say(context.resources.getQuantityString(R.plurals.arrived, count, count))
     }
 
     private suspend fun watchDevice() {
@@ -380,7 +409,7 @@ class SlideshowController(
         }
     }
 
-    private fun isHeld() = paused || nightHold()
+    private fun isHeld() = paused || viewing != null || nightHold()
     private fun nightActive() = night && SystemClock.elapsedRealtime() >= awakeUntil
     private fun nightHold() = nightActive() && (prefs.nightMode == NightMode.CLOCK || prefs.nightMode == NightMode.BLACK)
 
@@ -395,13 +424,19 @@ class SlideshowController(
         appliedNight = state
         val dark = when {
             !state.first -> 0f
-            state.second == NightMode.DIM -> NIGHT_COVER
+            state.second == NightMode.DIM -> if (kiosk) NIGHT_COVER_ALONE else NIGHT_COVER
             else -> 1f
         }
         if (first) cover.alpha = dark else cover.animate().alpha(dark).setDuration(1200)
         overlay.nightClock = state.first && state.second == NightMode.CLOCK
         overlay.visibility = if (state.first && state.second == NightMode.BLACK) View.INVISIBLE else View.VISIBLE
-        setBrightness(if (!state.first) -1f else if (state.second == NightMode.DIM) .04f else .01f)
+        if (nightHold()) viewer.close(slowly = false)
+        // The kiosk sets the brightness of the whole tablet, and this would silently overrule it.
+        setBrightness(if (!state.first || kiosk) -1f else if (state.second == NightMode.DIM) .04f else .01f)
+        holdOrGoOn()
+    }
+
+    private fun holdOrGoOn() {
         slides.paused = isHeld()
         send(if (isHeld()) Command.PAUSE else Command.RESUME)
     }
@@ -409,22 +444,85 @@ class SlideshowController(
     private fun togglePause() {
         paused = !paused
         controls.setPaused(paused)
-        slides.paused = isHeld()
-        send(if (paused) Command.PAUSE else Command.RESUME)
+        holdOrGoOn()
     }
 
     private fun hideCurrent() {
-        val ids = slides.slide?.photos?.map { it.id } ?: return
+        val ids = chosen().ifEmpty { return }
         repo.setHidden(ids, true)
-        send(Command.NEXT)
+        next()
         controls.say(context.getString(R.string.hidden), context.getString(R.string.undo)) {
             repo.setHidden(ids, false)
-            send(Command.PREVIOUS)
+            previous()
         }
     }
 
-    fun next() = send(Command.NEXT)
-    fun previous() = send(Command.PREVIOUS)
+    /** What the buttons are about: the photo that is open large, or all that are on the screen. */
+    private fun chosen(): List<String> = viewing?.let(::listOf) ?: slides.slide?.photos?.map { it.id }.orEmpty()
+
+    private fun toggleFavorite() {
+        val ids = chosen().ifEmpty { return }
+        repo.setFavorite(ids, ids.any { repo.get(it)?.favorite == false })
+        showHeart()
+    }
+
+    private fun showHeart() = controls.setFavorite(chosen().let { ids -> ids.isNotEmpty() && ids.all { repo.get(it)?.favorite == true } })
+
+    fun next() { viewer.close(slowly = false); send(Command.NEXT) }
+    fun previous() { viewer.close(slowly = false); send(Command.PREVIOUS) }
+
+    // ---- One photo, large ----
+
+    val isViewing get() = viewer.isOpen
+
+    /** Opens a photo of the slide whole and large. The slideshow waits meanwhile. */
+    fun view(index: Int) {
+        val photo = slides.slide?.photos?.getOrNull(index) ?: return
+        if (viewing != null) return
+        viewing = photo.id
+        holdOrGoOn()
+        scope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                try { Images.small(context, repo, repo.get(photo.id) ?: photo, max(Images.cacheEdge(context), max(slides.width, slides.height)), Images.hardware) }
+                catch (e: Exception) { Log.w(TAG, "Cannot open a photo: ${e.javaClass.simpleName}"); null }
+                catch (e: OutOfMemoryError) { null }
+            }
+            if (bitmap == null || viewing != photo.id || job?.isActive != true) {
+                bitmap?.recycle()
+                if (viewing == photo.id) viewerClosed()
+                return@launch
+            }
+            overlay.setPhotos(listOf(repo.get(photo.id) ?: photo))
+            viewer.open(bitmap, slides.placeOf(index))
+            showHeart()
+            keepViewer()
+        }
+    }
+
+    /** A frame that was left with a photo open goes on by itself. */
+    private fun keepViewer() {
+        main.removeCallbacks(leaveViewer)
+        main.postDelayed(leaveViewer, MINUTE)
+    }
+
+    private fun viewerClosed() {
+        main.removeCallbacks(leaveViewer)
+        if (viewing == null) return
+        viewing = null
+        overlay.setPhotos(slides.slide?.photos.orEmpty())
+        showHeart()
+        holdOrGoOn()
+    }
+
+    /** On one of two photos a tap opens it, together with the buttons. */
+    private fun tapAt(x: Float, y: Float) {
+        val pair = (slides.slide?.frames?.size ?: 0) > 1
+        val open = pair && !nightHold() && !controls.isOpen && !slides.isTransitioning
+        val index = if (open) slides.frameAt(x, y) else 0
+        root.performClick()
+        if (open && controls.isOpen) view(index)
+    }
+
     /** The settings take their colors from the photo they were opened over. */
     private fun prepareAmbience() {
         val photo = slides.slide?.photos?.firstOrNull() ?: return
@@ -442,7 +540,8 @@ class SlideshowController(
     private fun listenToTouch() {
         val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapUp(e: MotionEvent): Boolean { root.performClick(); return true }
+            override fun onSingleTapUp(e: MotionEvent): Boolean { tapAt(e.x, e.y); return true }
+            override fun onLongPress(e: MotionEvent) { if (!nightHold()) view(slides.frameAt(e.x, e.y)) }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 val dx = e2.x - (e1 ?: return false).x
                 if (abs(dx) < 40 * context.resources.displayMetrics.density || abs(dx) < abs(e2.y - e1.y)) return false
@@ -460,7 +559,8 @@ class SlideshowController(
         const val MINUTE = 60_000L
         /** How much of the light the night takes, besides the brightness of the screen. */
         const val NIGHT_COVER = .4f
-        const val TRANSITION_MS = 1400L
+        /** The same without the help of a darker screen. */
+        const val NIGHT_COVER_ALONE = .72f
         const val FIRST_FADE_MS = 350L
         const val SWIPE_MS = 420L
         const val MAX_HISTORY = 60
@@ -471,6 +571,5 @@ class SlideshowController(
         /** "Nothing is cut off": only a difference nobody can see. */
         const val MAX_CROP_WHOLE = .02f
         const val MAX_CROP_PAIR = .34f
-        val RANDOM_CHOICES = listOf(Transition.FADE, Transition.SLIDE, Transition.ZOOM, Transition.BLACK)
     }
 }

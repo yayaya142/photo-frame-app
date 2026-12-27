@@ -138,27 +138,98 @@ class Kit(val context: Context, val ambience: Ambience = Ambience.default) {
     ): View {
         val info = describe?.let { detail(it(selected)) }
         val grid = Grid(context, 0, dp(12), if (wide) columns else max(4, min(6, options.size)))
-        val cells = options.map { (value, label) ->
-            val frame = FrameLayout(context).apply { setPadding(dp(5), dp(5), dp(5), dp(5)); addView(thumb(value), FrameLayout.LayoutParams(-1, -2)) }
-            val name = text(label, 15f).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(2), dp(7), dp(2), dp(4)) }
-            Triple(value, column(frame, name).apply { asButton(); foreground = pressable(Color.TRANSPARENT, 16) }, frame to name)
+        val cells = options.map { (value, label) -> Cell(value, label, thumb(value)) }
+        cells.forEach { cell ->
+            grid.addView(cell.view)
+            cell.view.setOnClickListener {
+                cells.forEach { it.mark(it === cell) }
+                info?.text = describe?.invoke(cell.value); onChange(cell.value)
+            }
         }
-        fun paint(now: T) = cells.forEach { (value, cell, parts) ->
-            val on = value == now
-            cell.isSelected = on
-            parts.first.background = GradientDrawable().apply { cornerRadius = dp(15).toFloat(); setStroke(dp(if (on) 3 else 1), if (on) color(R.color.accent) else 0x33FFFFFF) }
-            parts.second.setTextColor(color(if (on) R.color.accent else R.color.muted))
-            parts.second.typeface = if (on) medium else Typeface.DEFAULT
-        }
-        cells.forEach { (value, cell, _) ->
-            grid.addView(cell)
-            cell.setOnClickListener { paint(value); info?.text = describe?.invoke(value); onChange(value) }
-        }
-        paint(selected)
+        cells.forEach { it.mark(it.value == selected) }
         return column(text(title, 17f), grid.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }) {
             info?.let { addView(it.apply { setPadding(0, dp(4), 0, 0) }) }
             setPadding(0, dp(14), 0, dp(14))
         }
+    }
+
+    private inner class Cell<T>(val value: T, private val label: String, thumb: View) {
+        private val frame = FrameLayout(context).apply { setPadding(dp(5), dp(5), dp(5), dp(5)); addView(thumb, FrameLayout.LayoutParams(-1, -2)) }
+        private val name = text(label, 15f).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(2), dp(7), dp(2), dp(4)) }
+        val view = column(frame, name).apply { asButton(); foreground = pressable(Color.TRANSPARENT, 16) }
+
+        fun mark(on: Boolean, checked: Boolean = false) {
+            view.isSelected = on
+            frame.background = GradientDrawable().apply { cornerRadius = dp(15).toFloat(); setStroke(dp(if (on) 3 else 1), if (on) color(R.color.accent) else 0x33FFFFFF) }
+            name.text = if (on && checked) "✓ $label" else label
+            name.setTextColor(color(if (on) R.color.accent else R.color.muted))
+            name.typeface = if (on) medium else Typeface.DEFAULT
+        }
+    }
+
+    /**
+     * Pictures of which any number can be chosen, but at least one. [alone] is a choice that rules
+     * out all others, and is what remains when the last of them is taken away.
+     */
+    fun <T> manyOf(
+        title: String, options: List<Pair<T, String>>, selected: Set<T>, columns: Int, alone: T? = null,
+        describe: (Int) -> String, thumb: (T) -> View, onChange: (Set<T>, touched: T?) -> Unit,
+    ): View {
+        var chosen = selected
+        val every = options.map { it.first }.filter { it != alone }.toSet()
+        val info = detail()
+        val all = button("", primary = false) {}.apply { minHeight = dp(48); textSize = 15f; setPadding(dp(16), dp(6), dp(16), dp(6)) }
+        val grid = Grid(context, 0, dp(12), if (wide) columns else max(4, min(6, options.size)))
+        val cells = options.map { (value, label) -> Cell(value, label, thumb(value)) }
+        fun paint() {
+            cells.forEach { it.mark(it.value in chosen, checked = true) }
+            info.text = describe(chosen.count { it != alone })
+            all.text = context.getString(if (chosen.containsAll(every)) R.string.select_none else R.string.select_all)
+        }
+        fun choose(now: Set<T>, touched: T?) { chosen = now; paint(); onChange(now, touched) }
+        cells.forEach { cell ->
+            grid.addView(cell.view)
+            cell.view.setOnClickListener {
+                val v = cell.value
+                choose(when {
+                    v == alone -> setOf(v)
+                    v !in chosen -> chosen - setOfNotNull(alone) + v
+                    chosen.size > 1 -> chosen - v
+                    else -> setOf(alone ?: v)
+                }, v)
+            }
+        }
+        all.setOnClickListener { choose(if (chosen.containsAll(every)) setOf(alone ?: options.first().first) else every, null) }
+        paint()
+        val head = row {
+            addView(column(text(title, 17f), info.apply { setPadding(0, dp(3), 0, 0) }), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(all, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        }
+        return column(head, grid.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }) { setPadding(0, dp(14), 0, dp(14)) }
+    }
+
+    class Choice<T>(val value: T, val title: String, val detail: String)
+
+    /** One of several, each with a sentence that explains it. */
+    fun <T> choices(title: String, options: List<Choice<T>>, selected: T, onChange: (T) -> Unit): View {
+        val list = column { background = shape(color(R.color.card), 16); setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        val rows = options.map { option ->
+            val name = text(option.title, 16f, bold = true)
+            val about = text(option.detail, 14f)
+            option to column(name, about) { setPadding(dp(16), dp(10), dp(16), dp(11)); asButton() }.also { row ->
+                list.addView(row, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
+        fun paint(now: T) = rows.forEach { (option, row) ->
+            val on = option.value == now
+            row.isSelected = on
+            row.background = pressable(if (on) color(R.color.accent) else Color.TRANSPARENT, 12)
+            (row.getChildAt(0) as TextView).setTextColor(if (on) onAccent else color(R.color.text))
+            (row.getChildAt(1) as TextView).setTextColor(if (on) onAccent else color(R.color.muted))
+        }
+        rows.forEach { (option, row) -> row.setOnClickListener { paint(option.value); onChange(option.value) } }
+        paint(selected)
+        return column(text(title, 17f), list.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } }) { setPadding(0, dp(14), 0, dp(14)) }
     }
 
     class Stop<T>(val value: T, val label: String, val below: String? = null, val spoken: String = label)

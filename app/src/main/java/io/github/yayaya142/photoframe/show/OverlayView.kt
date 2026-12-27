@@ -112,7 +112,9 @@ class OverlayView(context: Context) : FrameLayout(context) {
         set(time, if (look.clock || nightClock) now.format(DateTimeFormatter.ofPattern(pattern, locale)) else "")
         set(date, if (look.date || nightClock) now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMMM"), locale)) else "")
         set(taken, if (look.photoDate && !nightClock) photos.mapNotNull { dateOf(it, now.toLocalDate()) }.distinct().joinToString(separator) else "")
-        set(place, if (look.place && !nightClock) photos.mapNotNull { it.place?.ifEmpty { null } }.distinct().joinToString(separator) else "")
+        set(place, if (nightClock) "" else photos.mapNotNull { p ->
+            listOfNotNull(p.folder.takeIf { look.folder }, p.place.takeIf { look.place }).filter { it.isNotEmpty() }.joinToString("  ·  ").ifEmpty { null }
+        }.distinct().joinToString(separator))
         val clockOn = time.visibility == View.VISIBLE || date.visibility == View.VISIBLE
         val infoOn = taken.visibility == View.VISIBLE || place.visibility == View.VISIBLE
         topShade.visibility = if (clockOn && clockAtTop && !nightClock) VISIBLE else GONE

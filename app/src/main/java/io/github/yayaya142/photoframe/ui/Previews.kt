@@ -8,13 +8,11 @@ import io.github.yayaya142.photoframe.app
 import io.github.yayaya142.photoframe.data.FitMode
 import io.github.yayaya142.photoframe.data.Look
 import io.github.yayaya142.photoframe.data.Photo
-import io.github.yayaya142.photoframe.data.Transition
 import io.github.yayaya142.photoframe.show.Frame
 import io.github.yayaya142.photoframe.show.Images
 import io.github.yayaya142.photoframe.show.MiniScreen
 import io.github.yayaya142.photoframe.show.Scenes
 import io.github.yayaya142.photoframe.show.Slide
-import io.github.yayaya142.photoframe.show.SlideshowController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -112,7 +110,5 @@ class Previews(private val activity: Activity) {
 
     companion object {
         const val PACE_MS = 3_200L
-        /** "Surprise" really is one after the other. */
-        fun Transition.resolve(round: Int) = if (this == Transition.RANDOM) SlideshowController.RANDOM_CHOICES[round % SlideshowController.RANDOM_CHOICES.size] else this
     }
 }

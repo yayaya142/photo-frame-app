@@ -16,10 +16,11 @@ import io.github.yayaya142.photoframe.R
 /** The buttons that a tap brings up. They leave by themselves. */
 class ControlsView(
     context: Context,
-    onPrevious: () -> Unit, onPlayPause: () -> Unit, onNext: () -> Unit, onHide: () -> Unit, onSettings: () -> Unit,
+    onPrevious: () -> Unit, onPlayPause: () -> Unit, onNext: () -> Unit, onFavorite: () -> Unit, onHide: () -> Unit, onSettings: () -> Unit,
 ) : FrameLayout(context) {
     private val dp = resources.displayMetrics.density
     private val playPause: ImageButton
+    private val heart: ImageButton
     private val bar: LinearLayout
     private val message: LinearLayout
     private val messageText: TextView
@@ -27,7 +28,9 @@ class ControlsView(
     private val hideBar = Runnable { fade(bar, false) }
     private val hideMessage = Runnable { fade(message, false) }
 
-    val isOpen get() = bar.visibility == View.VISIBLE && bar.alpha > 0.5f
+    /** From the moment they start to appear until they start to leave. */
+    var isOpen = false
+        private set
 
     init {
         bar = pill().apply {
@@ -38,6 +41,8 @@ class ControlsView(
             addView(playPause)
             addView(button(R.drawable.ic_next, R.string.next, onNext))
             addView(View(context).apply { setBackgroundColor(0x33FFFFFF) }, LinearLayout.LayoutParams(dp.toInt().coerceAtLeast(1), (28 * dp).toInt()).apply { marginStart = (6 * dp).toInt(); marginEnd = marginStart })
+            heart = button(R.drawable.ic_heart, R.string.favorite, onFavorite)
+            addView(heart)
             addView(button(R.drawable.ic_hide, R.string.hide, onHide))
             addView(button(R.drawable.ic_settings, R.string.settings, onSettings).apply { id = R.id.settings_button })
         }
@@ -64,6 +69,13 @@ class ControlsView(
         playPause.contentDescription = context.getString(if (paused) R.string.play else R.string.pause)
     }
 
+    fun setFavorite(on: Boolean) {
+        heart.setImageResource(if (on) R.drawable.ic_heart_on else R.drawable.ic_heart)
+        heart.contentDescription = context.getString(if (on) R.string.favorite_remove else R.string.favorite)
+        heart.tooltipText = heart.contentDescription
+        heart.imageTintList = if (on) ColorStateList.valueOf(context.getColor(R.color.accent)) else null
+    }
+
     fun open() {
         removeCallbacks(hideMessage); hideMessage.run()
         fade(bar, true)
@@ -86,6 +98,7 @@ class ControlsView(
     fun release() { removeCallbacks(hideBar); removeCallbacks(hideMessage) }
 
     private fun fade(view: View, show: Boolean) {
+        if (view === bar) isOpen = show
         if (show) view.visibility = VISIBLE
         view.animate().cancel()
         view.animate().alpha(if (show) 1f else 0f).setDuration(180).withEndAction { if (!show) view.visibility = GONE }

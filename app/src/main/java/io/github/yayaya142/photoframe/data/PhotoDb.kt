@@ -22,13 +22,16 @@ data class Photo(
     val lastShown: Long = 0,
     val hidden: Boolean = false,
     val place: String? = null,
+    val favorite: Boolean = false,
 ) {
     /** Read in place from the device, without a copy of our own. */
     val isLocal get() = url.startsWith("content:")
+    /** The folder a network photo lies in, "" when it lies in the shared folder itself. */
+    val folder get() = if (url.startsWith("net:")) url.substringAfter(':').substringBeforeLast('/', "").substringAfterLast('/') else ""
     val ready get() = !hidden && (isLocal || file != null)
 }
 
-class PhotoDb(context: Context) : SQLiteOpenHelper(context, "photos.db", null, 1) {
+class PhotoDb(context: Context) : SQLiteOpenHelper(context, "photos.db", null, 2) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -38,15 +41,17 @@ class PhotoDb(context: Context) : SQLiteOpenHelper(context, "photos.db", null, 1
                 w INTEGER NOT NULL, h INTEGER NOT NULL, taken INTEGER NOT NULL, tz INTEGER,
                 file TEXT, bytes INTEGER NOT NULL DEFAULT 0,
                 shown INTEGER NOT NULL DEFAULT 0, lastShown INTEGER NOT NULL DEFAULT 0,
-                hidden INTEGER NOT NULL DEFAULT 0, place TEXT,
+                hidden INTEGER NOT NULL DEFAULT 0, place TEXT, fav INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(source, id)) WITHOUT ROWID""",
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) db.execSQL("ALTER TABLE photo ADD COLUMN fav INTEGER NOT NULL DEFAULT 0")
+    }
 
     fun load(source: String): List<Photo> = readableDatabase.rawQuery(
-        "SELECT id,url,w,h,taken,tz,file,bytes,shown,lastShown,hidden,place FROM photo WHERE source=?",
+        "SELECT id,url,w,h,taken,tz,file,bytes,shown,lastShown,hidden,place,fav FROM photo WHERE source=?",
         arrayOf(source),
     ).use { c ->
         ArrayList<Photo>(c.count).apply {
@@ -54,18 +59,18 @@ class PhotoDb(context: Context) : SQLiteOpenHelper(context, "photos.db", null, 1
                 Photo(
                     c.getString(0), c.getString(1), c.getInt(2), c.getInt(3), c.getLong(4),
                     if (c.isNull(5)) null else c.getInt(5), c.getString(6), c.getLong(7),
-                    c.getInt(8) != 0, c.getLong(9), c.getInt(10) != 0, c.getString(11),
+                    c.getInt(8) != 0, c.getLong(9), c.getInt(10) != 0, c.getString(11), c.getInt(12) != 0,
                 ),
             )
         }
     }
 
     fun save(source: String, photos: Collection<Photo>) = tx { db ->
-        for (p in photos) db.insertWithOnConflict("photo", null, ContentValues(13).apply {
+        for (p in photos) db.insertWithOnConflict("photo", null, ContentValues(14).apply {
             put("source", source); put("id", p.id); put("url", p.url)
             put("w", p.width); put("h", p.height); put("taken", p.takenAt); put("tz", p.tzOffsetMs)
             put("file", p.file); put("bytes", p.bytes); put("shown", p.shown); put("lastShown", p.lastShown)
-            put("hidden", p.hidden); put("place", p.place)
+            put("hidden", p.hidden); put("place", p.place); put("fav", p.favorite)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 

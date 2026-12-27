@@ -43,7 +43,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -78,6 +80,10 @@ class SyncEngine(
     private val mutex = Mutex()
     private val _state = MutableStateFlow<SyncState>(SyncState.Idle)
     val state: StateFlow<SyncState> = _state
+    private val _arrived = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    /** How many new photos a sync brought to an album that was already on display. */
+    val arrived: SharedFlow<Int> = _arrived
+    private var added = 0
     private var job: Job? = null
 
     /** Starts a sync in the background unless one is already running. */
@@ -112,6 +118,7 @@ class SyncEngine(
         val source = prefs.source ?: return null
         if (source.type == SourceType.PICKED) return finishPicked()
         prefs.lastSyncTry = now()
+        added = 0
         var listError: SyncError? = null
         val failure = runCatchingSync {
             listError = list(source, byUser)
@@ -130,6 +137,7 @@ class SyncEngine(
         if (prefs.source?.key == source.key) {
             prefs.lastSyncError = error?.name.orEmpty()
             if (error == null) prefs.lastSyncOk = now()
+            if (added > 0 && source.type.synced) _arrived.tryEmit(added)
         }
         error
     }
@@ -172,7 +180,9 @@ class SyncEngine(
         val since = prefs.pendingRemoval.toLongOrNull() ?: 0L
         val confirmed = since > 0 && (byUser || now() - since >= CONFIRM_REMOVAL_AFTER_MS)
         val plan = SyncPlanner.plan(repo.all(), album, confirmed)
+        val known = repo.all().size
         if (!repo.apply(source, plan.upserts, plan.removals)) return null
+        if (known > 0) added += plan.upserts.count { it.lastShown == ShuffleDeck.JUST_ADDED && it.file == null }
         if (plan.heldRemoval) { if (since == 0L) prefs.pendingRemoval = now().toString() }
         else if (album.complete) prefs.pendingRemoval = ""
         if (album.title != null && album.title != source.title && prefs.source?.key == source.key) {

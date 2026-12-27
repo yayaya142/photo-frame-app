@@ -1,0 +1,216 @@
+package io.github.yayaya142.photoframe
+
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.database.sqlite.SQLiteDatabase
+import android.graphics.Color
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import io.github.yayaya142.photoframe.data.FitMode
+import io.github.yayaya142.photoframe.data.Motion
+import io.github.yayaya142.photoframe.data.MotionStrength
+import io.github.yayaya142.photoframe.data.NightMode
+import io.github.yayaya142.photoframe.data.PhotoDb
+import io.github.yayaya142.photoframe.data.Transition
+import io.github.yayaya142.photoframe.show.Slide
+import io.github.yayaya142.photoframe.show.SlideView
+import io.github.yayaya142.photoframe.show.SlideshowActivity
+import io.github.yayaya142.photoframe.system.Kiosk
+import io.github.yayaya142.photoframe.system.NudgeActivity
+import io.github.yayaya142.photoframe.system.StartReceiver
+import io.github.yayaya142.photoframe.ui.Samples
+import io.github.yayaya142.photoframe.ui.SettingsActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowSettings
+
+/** What came with version 2. */
+class FeatureTest : ScreenTestBase() {
+    private fun open() = Robolectric.buildActivity(SlideshowActivity::class.java).setup().visible()
+    private val SlideshowActivity.photos get() = controller?.slides?.slide?.photos?.map { it.id }.orEmpty()
+    private val ActivityController<SlideshowActivity>.slides get() = get().controller!!.slides
+
+    private fun ActivityController<SlideshowActivity>.touch(x: Float, y: Float) {
+        val root = get().window.decorView
+        val at = SystemClock.uptimeMillis()
+        for ((action, later) in listOf(MotionEvent.ACTION_DOWN to 0L, MotionEvent.ACTION_UP to 40L)) {
+            val e = MotionEvent.obtain(at, at + later, action, x, y, 0)
+            root.dispatchTouchEvent(e); e.recycle()
+            pass(40)
+        }
+    }
+
+    private fun openWithPair(): ActivityController<SlideshowActivity> {
+        RuntimeEnvironment.setQualifiers("en-w1280dp-h800dp-land-hdpi")
+        configure()
+        app.prefs.fit = FitMode.PAIR
+        app.prefs.intervalSec = 5
+        val a = open()
+        waitFor("a photo") { a.get().photos.isNotEmpty() }
+        var tries = 0
+        while (a.get().photos.size < 2 && tries++ < 24) {
+            val before = a.slides.slide
+            a.get().controller!!.next()
+            waitFor("the next photo") { a.slides.slide !== before }
+        }
+        assertEquals(2, a.get().photos.size)
+        repeat(5) { pass(200); shot(a.get().window.decorView) } // Drawing is what ends a transition.
+        return a
+    }
+
+    @Test fun `a tap on one of two photos opens it, and the buttons mean that one`() {
+        val a = openWithPair()
+        val c = a.get().controller!!
+        val pair = a.get().photos
+        a.touch(a.slides.width * .8f, a.slides.height * .5f)
+        waitFor("the large photo") { c.isViewing }
+        pass(20_000)
+        assertEquals("the slideshow waits", pair, a.get().photos)
+        find(a.get()) { it.contentDescription == app.getString(R.string.favorite) }?.performClick() ?: run {
+            c.tap(); pass(300); find(a.get()) { it.contentDescription == app.getString(R.string.favorite) }!!.performClick()
+        }
+        assertEquals(listOf(false, true), pair.map { app.repo.get(it)!!.favorite })
+        find(a.get()) { it.contentDescription == app.getString(R.string.hide) }!!.performClick()
+        assertEquals(listOf(false, true), pair.map { app.repo.get(it)!!.hidden })
+        assertFalse(c.isViewing)
+        waitFor("the slideshow goes on") { a.get().photos != pair }
+        a.destroy()
+    }
+
+    @Test fun `a photo that was left open closes by itself`() {
+        val a = openWithPair()
+        val pair = a.get().photos
+        a.get().controller!!.view(0)
+        waitFor("the large photo") { a.get().controller!!.isViewing }
+        pass(61_000)
+        waitFor("closing") { !a.get().controller!!.isViewing }
+        waitFor("the slideshow goes on") { a.get().photos != pair }
+        a.get().controller!!.view(0)
+        a.pause().stop()
+        assertFalse("coming back shows the slideshow", a.get().controller!!.isViewing)
+        a.destroy()
+    }
+
+    /** At the start the old photo, at the end the new one, in between both or black: never a hole. */
+    @Test fun `every transition and motion draws from the old photo to the new one`() {
+        RuntimeEnvironment.setQualifiers("en-w640dp-h400dp-land-mdpi")
+        val view = SlideView(app).apply { ownsFrames = false; layout(0, 0, 640, 400) }
+        val samples = runBlocking { Samples.scenes(wide = true) }
+        var now = 1_000L
+        view.clock = { now }
+        fun corners() = shot(view).let { b -> listOf(5 to 5, 634 to 5, 5 to 394, 634 to 394, 320 to 200).map { (x, y) -> b.getPixel(x, y) } }
+        view.motion = false
+        view.show(samples.full(0), Transition.NONE, 0); val old = corners()
+        view.show(samples.full(1), Transition.NONE, 0); val new = corners()
+        fun near(a: List<Int>, b: List<Int>) = a.zip(b).all { (p, q) -> listOf(Color.red(p) - Color.red(q), Color.green(p) - Color.green(q), Color.blue(p) - Color.blue(q)).all { it in -14..14 } }
+        for (t in Transition.moving) {
+            view.show(samples.full(0), Transition.NONE, 0)
+            view.show(samples.full(1), t, 1000)
+            assertTrue("$t begins with the old photo", near(corners(), old))
+            now += 500; val middle = corners()
+            assertTrue("$t is on its way", middle != old && middle != new)
+            now += 499; assertTrue("$t ends with the new photo", near(corners(), new))
+            now += 1; assertEquals("$t is over", new, corners())
+            assertFalse(view.isTransitioning)
+        }
+        view.motion = true
+        for (m in Motion.entries) for (s in MotionStrength.entries) {
+            view.motions = setOf(m); view.strength = s; view.slideMs = 1000
+            view.show(samples.full(0), Transition.NONE, 0)
+            val seen = (0..12).map { shot(view).also { now += 100 } }
+            assertTrue("$m moves", !seen[0].sameAs(seen[4]))
+            assertTrue("$m leaves no gap", seen.all { b -> listOf(0 to 0, 639 to 0, 0 to 399, 639 to 399).all { (x, y) -> b.getPixel(x, y) != Color.BLACK } })
+        }
+    }
+
+    @Test fun `settings and favorites of version 1 are carried over`() {
+        app.prefs.raw.edit().putString("transition", "RANDOM").commit()
+        assertEquals(setOf(Transition.FADE, Transition.SLIDE, Transition.ZOOM, Transition.BLACK), app.prefs.transitions)
+        app.prefs.raw.edit().putString("transition", "NONE").commit()
+        assertEquals(setOf(Transition.NONE), app.prefs.transitions)
+        app.prefs.transitions = setOf(Transition.FLIP, Transition.WIPE)
+        assertEquals(setOf(Transition.FLIP, Transition.WIPE), app.prefs.transitions)
+
+        app.deleteDatabase("photos.db")
+        app.getDatabasePath("photos.db").parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(app.getDatabasePath("photos.db"), null).use { db ->
+            db.execSQL("CREATE TABLE photo(source TEXT NOT NULL, id TEXT NOT NULL, url TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, taken INTEGER NOT NULL, tz INTEGER, file TEXT, bytes INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 0, lastShown INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, place TEXT, PRIMARY KEY(source, id)) WITHOUT ROWID")
+            db.insert("photo", null, ContentValues().apply { put("source", "s"); put("id", "a"); put("url", "net:Trip/a.jpg"); put("w", 4); put("h", 3); put("taken", 5); put("file", "f"); put("hidden", 1) })
+            db.version = 1
+        }
+        PhotoDb(app).use { db ->
+            val photo = db.load("s").single()
+            assertTrue(photo.hidden); assertFalse(photo.favorite); assertEquals("Trip", photo.folder)
+            db.save("s", listOf(photo.copy(favorite = true)))
+            assertTrue(db.load("s").single().favorite)
+        }
+    }
+
+    private fun installKiosk() = shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+        packageName = Kiosk.PACKAGE
+        applicationInfo = ApplicationInfo().apply { packageName = Kiosk.PACKAGE; enabled = true }
+    })
+
+    @Test fun `beside the kiosk it leaves the screen and the start to it`() {
+        configure()
+        app.prefs.startOnBoot = true
+        ShadowSettings.setCanDrawOverlays(true)
+        app.prefs.nightMode = NightMode.DIM; app.prefs.nightStartMin = 0; app.prefs.nightEndMin = 1439
+        fun brightness(): Float { val a = open(); waitFor("a photo") { a.get().photos.isNotEmpty() }; return a.get().window.attributes.screenBrightness.also { a.destroy() } }
+        assertNotEquals(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE, brightness())
+        installKiosk()
+        assertEquals(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE, brightness())
+        StartReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNull(shadowOf(app).nextStartedActivity)
+        app.prefs.kiosk = false
+        StartReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNotEquals(null, shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun `after the settings the kiosk hears that photos are back`() {
+        configure()
+        installKiosk()
+        val a = open()
+        waitFor("a photo") { a.get().photos.isNotEmpty() }
+        pass(3_000)
+        assertNull("not without a reason", shadowOf(a.get()).nextStartedActivity)
+        a.pause().stop()
+        Robolectric.buildActivity(SettingsActivity::class.java).setup().pause().stop().destroy()
+        a.restart().start().resume()
+        pass(3_000)
+        assertEquals(NudgeActivity::class.java.name, shadowOf(a.get()).nextStartedActivity?.component?.className)
+        val nudge = Robolectric.buildActivity(NudgeActivity::class.java).create()
+        assertTrue(nudge.get().isFinishing)
+        a.destroy()
+    }
+
+    @Test fun `many choices at once, but never none`() {
+        configure()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible()
+        fun click(label: String) { var v: View = find(a.get()) { it is android.widget.TextView && it.text.toString() == label } ?: error("No $label in ${texts(a.get())}"); while (!v.hasOnClickListeners()) v = v.parent as View; v.performClick() }
+        click("Flip")
+        assertEquals(setOf(Transition.FADE, Transition.FLIP), app.prefs.transitions)
+        click("✓ Fade"); click("✓ Flip")
+        assertEquals(setOf(Transition.NONE), app.prefs.transitions)
+        click("Push")
+        assertEquals(setOf(Transition.PUSH), app.prefs.transitions)
+        tapText(a.get(), R.string.select_all)
+        assertEquals(Transition.moving.toSet(), app.prefs.transitions)
+        tapText(a.get(), R.string.select_all) // Now that of the motions.
+        assertEquals(Motion.entries.toSet(), app.prefs.motions)
+        a.destroy()
+    }
+}

@@ -1,7 +1,11 @@
 package io.github.yayaya142.photoframe
 
 import io.github.yayaya142.photoframe.data.Photo
+import io.github.yayaya142.photoframe.data.Order
 import io.github.yayaya142.photoframe.data.ShuffleDeck
+import io.github.yayaya142.photoframe.data.Taste
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,8 +95,65 @@ class ShuffleDeckTest {
         add("near", 3, 4, taken = 101 * day)
         val deck = ShuffleDeck()
         val tall: (Photo) -> Boolean = { it.height > it.width }
-        assertEquals("near", deck.partner(photos.getValue("first"), photos.values, emptySet(), tall)?.id)
-        assertEquals("far", deck.partner(photos.getValue("first"), photos.values, setOf("near"), tall)?.id)
-        assertNull(deck.partner(photos.getValue("first"), photos.values, setOf("near", "far"), tall))
+        assertEquals("near", deck.partner(photos.getValue("first"), photos.values, emptySet(), matches = tall)?.id)
+        assertEquals("far", deck.partner(photos.getValue("first"), photos.values, setOf("near"), matches = tall)?.id)
+        assertNull(deck.partner(photos.getValue("first"), photos.values, setOf("near", "far"), matches = tall))
+    }
+
+    private fun draw(deck: ShuffleDeck, taste: Taste): String {
+        val pick = deck.next(photos.values, taste = taste) as ShuffleDeck.Pick.Show
+        if (pick.startsNewRound) photos.replaceAll { _, p -> p.copy(shown = false) }
+        photos[pick.photo.id] = photos.getValue(pick.photo.id).copy(shown = true, lastShown = time++)
+        return pick.photo.id
+    }
+
+    @Test fun `in order, around and around, also when one is added`() {
+        add("b", taken = 20); add("c", taken = 30); add("a", taken = 10)
+        val deck = ShuffleDeck()
+        assertEquals("c b a c b".split(" "), List(5) { draw(deck, Taste(Order.NEWEST)) })
+        photos.replaceAll { _, p -> p.copy(shown = false) }
+        assertEquals("a b c a".split(" "), List(4) { draw(deck, Taste(Order.OLDEST)) })
+        add("d", taken = 40)
+        assertEquals("b c d a".split(" "), List(4) { draw(deck, Taste(Order.OLDEST)) })
+    }
+
+    @Test fun `names are sorted as a person would`() {
+        val names = listOf("Trip/IMG 2.jpg", "trip/img 10.jpg", "Trip/IMG 010b.jpg", "Beach/9.jpg", "Beach/10.jpg", "Beach/100000000000000000000.jpg")
+        assertEquals(
+            listOf("Beach/9.jpg", "Beach/10.jpg", "Beach/100000000000000000000.jpg", "Trip/IMG 2.jpg", "trip/img 10.jpg", "Trip/IMG 010b.jpg"),
+            names.shuffled(Random(2)).sortedWith(Taste::natural),
+        )
+    }
+
+    /** How often each photo came up in [n] draws, ten seconds of clock between them. */
+    private fun counts(n: Int, taste: Taste, today: LocalDate = LocalDate.of(2026, 7, 1)): Map<String, Int> {
+        var clock = 10 * ShuffleDeck.REST_MS
+        val deck = ShuffleDeck(Random(7), { clock }, { today })
+        return List(n) {
+            clock += 60_000
+            time = clock
+            draw(deck, taste)
+        }.groupingBy { it }.eachCount()
+    }
+
+    @Test fun `new photos, favorites and memories come up more often, and all others still come`() {
+        val day = 86_400_000L
+        repeat(600) { add("$it", taken = (1 + it) * day) }
+        val fresh = counts(3000, Taste(Order.NEW_OFTEN))
+        assertEquals(600, fresh.size)
+        val newest = (500 until 600).sumOf { fresh["$it"] ?: 0 }
+        assertTrue("$newest of 3000", newest in 1300..2100)
+
+        photos.replaceAll { _, p -> p.copy(shown = false, lastShown = 0, favorite = p.id.toInt() in 40 until 60) }
+        val loved = counts(3000, Taste(favorites = true))
+        assertEquals(600, loved.size)
+        assertTrue("${loved["45"]} and ${loved["200"]}", loved.getValue("45") > 3 * loved.getValue("200"))
+
+        photos.replaceAll { _, p -> p.copy(shown = false, lastShown = 0, favorite = false) }
+        add("memory", taken = LocalDate.of(2019, 7, 1).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli())
+        val that = counts(1200, Taste(onThisDay = true))
+        // Once an hour or so, not again and again.
+        assertTrue("${that["memory"]} times in 20 hours", that.getValue("memory") in 10..22)
+        assertTrue(counts(1200, Taste(onThisDay = true), LocalDate.of(2026, 7, 2)).getValue("memory") < 5)
     }
 }

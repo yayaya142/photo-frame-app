@@ -1,5 +1,6 @@
 package io.github.yayaya142.photoframe.show
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -9,9 +10,12 @@ import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.yayaya142.photoframe.app
 import io.github.yayaya142.photoframe.sync.SyncWorker
+import io.github.yayaya142.photoframe.system.Kiosk
+import io.github.yayaya142.photoframe.system.NudgeActivity
 import io.github.yayaya142.photoframe.ui.Lang
 import io.github.yayaya142.photoframe.ui.SettingsActivity
 import io.github.yayaya142.photoframe.ui.SetupActivity
@@ -31,7 +35,7 @@ class SlideshowActivity : ComponentActivity() {
         // A frame started by Tasker should show photos even if the tablet was dark and locked.
         // The settings stay behind the lock.
         setShowWhenLocked(true)
-        setTurnScreenOn(true)
+        setTurnScreenOn(!Kiosk.isInCharge(this))
         val root = FrameLayout(this)
         setContentView(root)
         controller = SlideshowController(
@@ -56,10 +60,24 @@ class SlideshowActivity : ComponentActivity() {
     /** A short visit to another screen may end before this one was stopped, with another album chosen. */
     override fun onResume() {
         super.onResume()
-        if (app.prefs.source != null) controller?.start()
+        // The kiosk decides when the screen is on, and only opens photos while it is.
+        val kiosk = Kiosk.isInCharge(this)
+        setTurnScreenOn(!kiosk)
+        if (app.prefs.source == null) return
+        controller?.start()
+        if (kiosk && app.leftSlideshow) window.decorView.postDelayed(nudge, 1500)
+        app.leftSlideshow = false
+    }
+
+    private val nudge = Runnable {
+        // Not over the lock screen, which would show itself for a moment.
+        if (lifecycle.currentState == Lifecycle.State.RESUMED && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            startActivity(Intent(this, NudgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
     }
 
     override fun onStop() {
+        window.decorView.removeCallbacks(nudge)
         controller?.stop()
         super.onStop()
     }
