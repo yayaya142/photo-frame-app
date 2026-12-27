@@ -40,3 +40,10 @@
 - **Updates:** opening the settings looks for a new version, and it is installed only on request. The file is installed after checking its SHA-256, package name, version and signature.
 - **Backup:** nothing goes to cloud backup, because the link is a key to private photos. A direct transfer to a new device includes the settings.
 - **Testing against Google:** no link to the owner's album was provided, so public albums were used. Their links are not stored here.
+- **How often to look for new photos:** every hour by default. For a network folder this reads only names, sizes and dates, about as much as opening the folder on a computer. If more than half of the photos seem to be gone, nothing is removed until a second look confirms it. Android may delay the check while the tablet sleeps; while the slideshow is open it is on time.
+- **Shuffle stays fair:** favorites, memories of this day and new photos are extra turns, and each rests for an hour. All other photos still come up once in every round.
+- **Several transitions or motions** take turns at random, the same transition never twice in a row. At least one is always chosen.
+- **A tap on one of two photos** opens it and also shows the buttons, so the settings stay one tap away. A photo that is left open closes after a minute.
+- **The heart and "hide"** mean the photo that is open large, otherwise all photos on the screen.
+- **The place of network photos** is not shown: finding the name of a place would send its coordinates to an outside service.
+- **Beside Office Panel Kiosk** the kiosk is in charge of the screen, and this app adapts to it ([guide](docs/office-panel-kiosk.md)). The kiosk in the emulator test is accepted only with its known signing certificate.

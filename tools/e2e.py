@@ -3,9 +3,10 @@
 
 e2e.py app.apk outdir           the whole app
 e2e.py old.apk outdir update    updating from an older published release with the button in the settings
+e2e.py app.apk outdir kiosk k.apk beside the real Office Panel Kiosk, which opens and watches the photos
 e2e.py app.apk outdir soak 150  the slideshow left alone for 150 minutes, a new photo every five seconds
 """
-import io, os, re, shutil, subprocess, sys, time, urllib.request
+import base64, io, json, os, re, shutil, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 
@@ -103,9 +104,11 @@ def size():
 
 def open_settings():
     w, h = size()
+    # Version 2 put a heart into the row of buttons.
+    beside = 118 if version().startswith("1.") else 146
     for _ in range(4):
         # Both taps in one shell call: the buttons leave by themselves after five seconds.
-        sh(f"input tap {w // 2} {h // 2}; sleep 1; input tap {int(w / 2 + 118 * DENSITY)} {int(74 * DENSITY)}")
+        sh(f"input tap {w // 2} {h // 2}; sleep 1; input tap {int(w / 2 + beside * DENSITY)} {int(74 * DENSITY)}")
         if on(SETTINGS, 6): return True
         if painted: grab("98-no-settings")
         if PKG not in top(): launch(); on(SHOW)
@@ -175,6 +178,13 @@ def main():
         shown = wait(has_photo, 15); grab(f"05-{kind}")
         # A slow emulator may not have stopped the screen yet; then the same slideshow simply goes on.
         ok(f"opens to photos when {kind}", (t or kind == "background") and shown and SHOW in top(), f"{t[0]} ms after opening, {t[1]} ms after process start" if t else "still running")
+
+    w, h = size()
+    sh(f"input swipe {w // 4} {h // 2} {w // 4} {h // 2} 1200"); time.sleep(2)
+    img = grab("05-large"); edge = [img.getpixel((x, y)) for x in (3, w - 4) for y in (h // 3, h // 2, h * 2 // 3)]
+    ok("holding a photo opens it large", all(max(p) < 90 for p in edge) and max(img.getpixel((w // 2, h // 2))) > 90, str(edge))
+    sh(f"input tap {w // 2} {h // 2}"); time.sleep(2)
+    ok("a tap closes it", wait(has_photo, 10) and SHOW in top())
 
     ok("a tap offers the settings", open_settings()); time.sleep(5); grab("06-settings")
     w, h = size()
@@ -351,6 +361,65 @@ def google_photos_app():
     sh(f"am force-stop com.google.android.apps.photos"); launch(); on(SHOW)
 
 
+def beside_kiosk(apk):
+    """The real kiosk in charge of the screen. Its settings are written as root, as if a person had chosen them."""
+    kiosk, port = "com.officepanel.kiosk", 2324
+    token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
+    web = subprocess.Popen([sys.executable, "-c", "import http.server as h\nclass P(h.BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.send_header('Content-Type','text/html'); s.end_headers(); s.wfile.write(b'<body style=background:#123><h1 style=color:#fff>Dashboard')\nh.HTTPServer(('127.0.0.1',8123),P).serve_forever()"])
+    adb("install", apk, check=True, timeout=180)
+    adb("root"); time.sleep(4); adb("wait-for-device"); adb("forward", f"tcp:{port}", f"tcp:{port}")
+    for op in ("GET_USAGE_STATS", "SYSTEM_ALERT_WINDOW", "WRITE_SETTINGS"): sh(f"appops set {kiosk} {op} allow")
+    sh(f"dumpsys deviceidle whitelist +{kiosk}"); sh(f"pm grant {kiosk} android.permission.POST_NOTIFICATIONS")
+    sh("locksettings set-disabled true")
+
+    def mode(wanted):
+        sh(f"am force-stop {kiosk}")
+        strings = dict(url="http://10.0.2.2:8123/", photo_package=PKG, desired_mode=wanted, token=token)
+        flags = dict(pin_disabled=True, http_enabled=True, enabled=True, desired=True, auto_brightness=False, show_over_lock=False, daily_enabled=False)
+        xml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>" + "".join(f'<string name="{k}">{v}</string>' for k, v in strings.items()) + "".join(f'<boolean name="{k}" value="{str(v).lower()}" />' for k, v in flags.items()) + '<int name="brightness" value="70" /></map>'
+        open(f"{OUT}/kiosk.xml", "w").write(xml); adb("push", f"{OUT}/kiosk.xml", "/data/local/tmp/kiosk.xml", check=True); os.remove(f"{OUT}/kiosk.xml")
+        home = f"/data/data/{kiosk}"
+        sh(f"mkdir -p {home}/shared_prefs; cp /data/local/tmp/kiosk.xml {home}/shared_prefs/kiosk.xml; chown -R $(stat -c %u:%g {home}) {home}/shared_prefs; chmod 771 {home}/shared_prefs; chmod 660 {home}/shared_prefs/kiosk.xml; restorecon -R {home}")
+        sh(f"am start -n {kiosk}/.MainActivity")
+
+    def status():
+        try:
+            ask = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/status", headers={"Authorization": f"Bearer {token}"})
+            return json.load(urllib.request.urlopen(ask, timeout=5))
+        except Exception as e: return {"error": repr(e)}
+    def seen(): return {k: v for k, v in status().items() if "mode" in k or k in ("error", "brightness_actual", "screen_on")}
+    def photos(): return status().get("actual_mode") == "Photos"
+
+    mode("Photos")
+    ok("the kiosk opens the photos", on(SHOW, 40) and wait(has_photo, 20), top())
+    ok("the kiosk sees that photos are shown", wait(photos, 20, 1), str(seen())); grab("50-kiosk-photos")
+    ok("settings beside the kiosk", open_settings()); time.sleep(1)
+    sh("input keyevent 4"); back = on(SHOW, 10)
+    ok("the kiosk sees the photos again after the settings", back and wait(photos, 12, 1), str(seen()))
+    time.sleep(6); ok("and nothing took them away", SHOW in top() and photos() and has_photo(), f"{top()} {seen()}")
+
+    sh("svc power stayon false"); sh("input keyevent 223"); time.sleep(5); dark = status().get("screen_on")
+    sh("input keyevent 224")
+    ok("photos come back with the screen", dark is False and wait(lambda: SHOW in top() and has_photo() and photos(), 20, 1), f"dark {dark}, {seen()}")
+    ok("the brightness is the one of the kiosk", str(status().get("brightness_actual")) == "70", str(seen()))
+    sh("svc power stayon true")
+
+    ours = f"/data/data/{PKG}/shared_prefs"
+    sh(f"am force-stop {PKG}"); sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
+    sh(f"for f in {ours}/*.xml; do sed -i 's#</map>#<boolean name=\"startOnBoot\" value=\"true\" /></map>#' $f; done")
+    launch(); on(SHOW); wait(has_photo, 15)
+    mode("Panel")
+    panel = wait(lambda: status().get("actual_mode") == "Panel" and kiosk in top(), 40, 1); grab("51-kiosk-panel")
+    ok("the kiosk goes back to its dashboard", panel, f"{top()} {seen()}")
+    sh(f"am broadcast -a android.intent.action.BOOT_COMPLETED -p {PKG}"); time.sleep(12)
+    ok("the photos do not cover the dashboard after a restart", kiosk in top(), top())
+    mode("Photos")
+    ok("and the photos open again", on(SHOW, 40) and wait(photos, 20, 1) and wait(has_photo, 10), f"{top()} {seen()}")
+    log = adb("logcat", "-d", timeout=60)
+    ok("no crashes", not any(PKG in l for l in log.splitlines() if "ANR in" in l or ("AndroidRuntime" in l and "Process:" in l)))
+    web.kill()
+
+
 def soak(minutes):
     first_run()
     google_photos_app()
@@ -474,6 +543,7 @@ def google():
 try:
     if "update" in sys.argv[3:]: update()
     elif "soak" in sys.argv[3:]: soak(int(sys.argv[4]))
+    elif "kiosk" in sys.argv[3:]: first_run(); beside_kiosk(sys.argv[4])
     else: main()
 except Exception as e:
     import traceback; traceback.print_exc(); ok("script", False, repr(e)[:300]); painted and grab("99-failure")
