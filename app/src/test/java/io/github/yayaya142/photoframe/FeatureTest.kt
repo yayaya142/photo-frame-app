@@ -207,7 +207,11 @@ class FeatureTest : ScreenTestBase() {
         var next: Intent? = null
         waitFor("the reminder") { next = shadowOf(a.get()).nextStartedActivity; next != null }
         assertEquals(NudgeActivity::class.java.name, next?.component?.className)
-        assertTrue(Robolectric.buildActivity(NudgeActivity::class.java).create().get().isFinishing)
+        val nudge = Robolectric.buildActivity(NudgeActivity::class.java).setup()
+        assertEquals(SlideshowActivity::class.java.name, shadowOf(nudge.get()).nextStartedActivity?.component?.className)
+        assertFalse("it waits behind", nudge.get().isFinishing)
+        nudge.pause().resume()
+        assertTrue("alone it leaves", nudge.get().isFinishing)
         event(UsageEvents.Event.ACTIVITY_RESUMED)
         while (shadowOf(a.get()).nextStartedActivity != null) Unit
         repeat(20) { pass(500) }

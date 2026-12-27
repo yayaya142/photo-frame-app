@@ -63,6 +63,7 @@ class SlideshowActivity : ComponentActivity() {
     /** A short visit to another screen may end before this one was stopped, with another album chosen. */
     override fun onResume() {
         super.onResume()
+        nudging = false
         // The kiosk decides when the screen is on, and only opens photos while it is.
         val kiosk = Kiosk.isInCharge(this)
         setTurnScreenOn(!kiosk)
@@ -73,6 +74,7 @@ class SlideshowActivity : ComponentActivity() {
 
     private var watch: Job? = null
     private var nudges = 0
+    private var nudging = false
 
     /** Makes sure that the kiosk knows about the photos, mostly in the first moments after something else was open. */
     private fun watchKiosk() {
@@ -86,12 +88,20 @@ class SlideshowActivity : ComponentActivity() {
                 if (nudges >= MOST_NUDGES || lifecycle.currentState != Lifecycle.State.RESUMED || getSystemService(KeyguardManager::class.java).isKeyguardLocked) continue
                 nudges++
                 Log.i("PhotoFrame", "The kiosk does not see the photos, reminder $nudges")
-                startActivity(Intent(this@SlideshowActivity, NudgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                nudging = true
+                setTranslucent(true)
+                NudgeActivity.open(this@SlideshowActivity)
             }
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (nudges > 0 && !nudging) setTranslucent(false)
+    }
+
     override fun onStop() {
+        if (!nudging) NudgeActivity.close()
         watch?.cancel()
         nudges = 0
         controller?.stop()
@@ -122,5 +132,5 @@ class SlideshowActivity : ComponentActivity() {
         return true
     }
 
-    private companion object { const val MOST_NUDGES = 6 }
+    private companion object { const val MOST_NUDGES = 4 }
 }

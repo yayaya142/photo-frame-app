@@ -20,4 +20,8 @@
     <color name="text">#F3F1EC</color>
     <color name="muted">#B8B2AB</color>
     <color name="danger">#FF8F7A</color>
+    <style name="Theme.Nudge" parent="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

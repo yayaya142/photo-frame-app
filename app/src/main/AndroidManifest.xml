@@ -73,7 +73,7 @@
             android:permission="android.permission.WRITE_SECURE_SETTINGS"
             tools:ignore="ExportedActivity" />
 
-        <activity android:name=".system.NudgeActivity" android:excludeFromRecents="true" android:exported="false" android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".system.NudgeActivity" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleInstance" android:taskAffinity="" android:theme="@style/Theme.Nudge" />
 
         <service
             android:name=".system.FrameDream"

@@ -17,7 +17,7 @@ In Home Assistant, set the mode to `Photos` or `Panel`.
 | Brightness | ✓ | Leaves it alone; the night mode darkens the picture instead |
 | Photos, clock, night mode, looking for new photos | | ✓ |
 
-The kiosk learns from Android's list of opened and closed screens that photos are showing. When another screen of Photo Frame closes, that entry can arrive late and look as if the photos were gone. Photo Frame therefore reads its own part of the list, which needs no permission, and if necessary opens an invisible screen for a moment, which puts the slideshow back on top of the list.
+The kiosk learns from Android's list of opened and closed screens that photos are showing. When another screen of Photo Frame closes, that entry comes last and looks as if the photos were gone. Photo Frame therefore reads its own part of the list, which needs no permission, and if necessary opens the slideshow once more by way of an invisible screen.
 
 To turn all of this off: Photo Frame → Settings → "Work with Office Panel Kiosk".
 

@@ -373,7 +373,7 @@ def beside_kiosk(apk):
     adb("root"); time.sleep(4); adb("wait-for-device")
     for op in ("GET_USAGE_STATS", "SYSTEM_ALERT_WINDOW", "WRITE_SETTINGS"): sh(f"appops set {kiosk} {op} allow")
     sh(f"dumpsys deviceidle whitelist +{kiosk}"); sh(f"pm grant {kiosk} android.permission.POST_NOTIFICATIONS")
-    sh("locksettings set-disabled true")
+    sh("locksettings set-disabled true"); bright = sh("settings get system screen_brightness")
 
     # Files written by root lack the label of the app, which then cannot open them.
     def label(home): return f"chcon -R $(ls -Zd {home} | cut -d' ' -f1) {home}/shared_prefs"
@@ -407,12 +407,13 @@ def beside_kiosk(apk):
     ok("the kiosk sees the photos again after the settings", back and wait(photos, 30, 1), seen())
     looks = []
     for _ in range(12): time.sleep(2.5); looks.append(photos())
+    grab("50-kiosk-after-settings")
     ok("and it goes on seeing them", SHOW in top() and all(looks[4:]) and has_photo(), f"{top()} {looks}")
 
     sh("svc power stayon false"); sh("input keyevent 223"); time.sleep(5); dark = "mWakefulness=Awake" not in sh("dumpsys power") and not photos()
     sh("input keyevent 224")
     ok("photos come back with the screen", dark and wait(lambda: SHOW in top() and has_photo() and photos(), 40, 1), f"dark {dark}, {seen()}")
-    ok("the brightness is the one of the kiosk", sh("settings get system screen_brightness").strip() in ("178", "179") and "sbrt=" not in sh(f"dumpsys window {PKG}"), sh("settings get system screen_brightness").strip())
+    ok("the brightness is the one of the kiosk", sh("settings get system screen_brightness") == bright and "sbrt=" not in sh(f"dumpsys window {PKG}"), sh("settings get system screen_brightness").strip())
     sh("svc power stayon true")
 
     own = f"/data/data/{PKG}/shared_prefs"
@@ -429,6 +430,7 @@ def beside_kiosk(apk):
     ok("and the photos open again", on(SHOW, 40) and wait(photos, 20, 1) and wait(has_photo, 10), f"{top()} {seen()}")
     if not all(g for g, _, _ in results): print("The kiosk says:", *(" ".join(e) for e in said()[-60:]), ours(), sep="\n", flush=True)
     print("Reminders:", *re.findall(r"\S+ .*does not see.*", adb("logcat", "-d", "-s", "PhotoFrame")), sep="\n", flush=True)
+    if PKG in top(): sh("input keyevent 4"); time.sleep(3); ok("back leaves the photos", PKG not in top(), top())
     log = adb("logcat", "-d", timeout=60)
     ok("no crashes", not any(PKG in l for l in log.splitlines() if "ANR in" in l or ("AndroidRuntime" in l and "Process:" in l)))
     web.kill()

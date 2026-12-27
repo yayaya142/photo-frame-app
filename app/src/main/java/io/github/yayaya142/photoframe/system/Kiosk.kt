@@ -4,9 +4,12 @@ import android.app.Activity
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import io.github.yayaya142.photoframe.app
+import io.github.yayaya142.photoframe.show.SlideshowActivity
+import java.lang.ref.WeakReference
 
 /**
  * Office Panel Kiosk (com.officepanel.kiosk) opens a photo app like a launcher does, turns the
@@ -44,13 +47,40 @@ object Kiosk {
 }
 
 /**
- * Never visible. The kiosk follows Android's list of opened and closed screens to know that photos
- * are showing. When another screen of this app closes, its "closed" can come seconds late and hide
- * that the slideshow is back. Opening and closing this makes the slideshow the last one again.
+ * Never seen. The kiosk goes by the last entry in Android's list of opened and closed screens. When
+ * another screen of this app closes, its "closed" is listed after the slideshow's "opened" and hides
+ * that the slideshow is back. This opens for a moment and hands back to the slideshow, which then is
+ * the last one that opened. It must not close by itself, or its own "closed" would come last again:
+ * it waits behind the slideshow, which is made see-through for this, until that leaves the screen.
  */
 class NudgeActivity : Activity() {
+    private var handBack = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        finish()
+        waiting = WeakReference(this)
+        // Brought back by Android rather than by the slideshow.
+        if (savedInstanceState != null) handBack = false
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        handBack = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Without the slideshow in front there is nothing to wait for.
+        if (!handBack) return finishAndRemoveTask()
+        handBack = false
+        startActivity(Intent(this, SlideshowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
+    companion object {
+        private var waiting: WeakReference<NudgeActivity>? = null
+
+        fun open(from: Activity) = from.startActivity(Intent(from, NudgeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+
+        fun close() { waiting?.get()?.finishAndRemoveTask(); waiting = null }
     }
 }
