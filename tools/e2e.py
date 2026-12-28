@@ -433,7 +433,7 @@ def beside_kiosk(apk):
         sh("input keyevent 224"); start = time.time()
         good = wait(lambda: SHOW in top() and photos() and not locked(), 15, 1)
         rounds.append((was, bool(good), round(time.time() - start), seen()))
-    ok("photos are reported after the lock screen, five times", all(w and g for w, g, _, _ in rounds) and has_photo(), str(rounds)); grab("50-kiosk-after-lock")
+    ok("photos are reported after the lock screen, five times", all(w and g for w, g, _, _ in rounds) and wait(has_photo, 10), str(rounds)); grab("50-kiosk-after-lock")
     time.sleep(12); ok("and stay reported", photos() and SHOW in top(), f"{top()} {seen()}")
     sh("input keyevent 3"); ok("not after Home", wait(lambda: not photos(), 15, 1), f"{top()} {seen()}")
 
@@ -457,7 +457,8 @@ def beside_kiosk(apk):
     ok("with a code Home is listed too", not shown(), last())
     sh(f"am force-stop {PKG}"); sh("input keyevent 223"); time.sleep(6); sh("input keyevent 224"); time.sleep(2); launch()
     ok("with a code the photos can be opened above the lock screen", wait(lambda: above() and shown(), 20, 1), f"{top()} locked {locked()} {last()}"); grab("50-kiosk-code-open")
-    sh("locksettings clear --old 2468"); sh("locksettings set-disabled true"); sh("wm dismiss-keyguard"); launch(); on(SHOW)
+    sh("locksettings clear --old 2468"); sh("locksettings set-disabled true"); launch(); on(SHOW)
+    ok("the lock screen of the test is gone", wait(lambda: not locked() or sh("wm dismiss-keyguard") and False, 30, 2), f"{top()} locked {locked()}")
     sh("svc power stayon true")
 
     own = f"/data/data/{PKG}/shared_prefs"
