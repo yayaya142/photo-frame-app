@@ -1,5 +1,6 @@
 package io.github.yayaya142.photoframe
 
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ContentValues
@@ -43,6 +44,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowUsageStatsManager
 
@@ -229,6 +231,29 @@ class FeatureTest : ScreenTestBase() {
         app.prefs.kiosk = false
         StartReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertNotEquals(null, shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun `beside the kiosk a lock screen without a code is closed, one with a code is not`() {
+        configure(3)
+        val lock = app.getSystemService(KeyguardManager::class.java)
+        fun closes(kiosk: Boolean, code: Boolean): Boolean {
+            ShadowLog.clear()
+            app.prefs.kiosk = kiosk
+            shadowOf(lock).setKeyguardLocked(true)
+            shadowOf(lock).setIsDeviceSecure(code)
+            val a = open()
+            pass(3_000)
+            // Android tells only those who asked.
+            shadowOf(lock).setKeyguardLocked(false)
+            pass(100)
+            a.pause().stop().destroy()
+            return ShadowLog.getLogsForTag("PhotoFrame").any { "without a code closed" in it.msg }
+        }
+        assertFalse("without the kiosk", closes(kiosk = true, code = false))
+        installKiosk()
+        assertFalse("switched off", closes(kiosk = false, code = false))
+        assertFalse("with a code", closes(kiosk = true, code = true))
+        assertTrue(closes(kiosk = true, code = false))
     }
 
     @Test fun `the kiosk is reminded only when it cannot see the photos`() {

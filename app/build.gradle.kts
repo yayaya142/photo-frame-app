@@ -1,7 +1,7 @@
 plugins { alias(libs.plugins.android.application) }
 
 // The single place where the version lives. Tag a release as v<appVersion>.
-val appVersion = "2.1.2"
+val appVersion = "2.1.3"
 val (major, minor, patch) = appVersion.split(".").map { it.toInt() }
 
 // The signing key is never in the repository; it arrives through the environment.

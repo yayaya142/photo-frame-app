@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowInsets
@@ -69,9 +70,25 @@ class SlideshowActivity : ComponentActivity() {
         setTurnScreenOn(!kiosk)
         if (app.prefs.source == null) return
         controller?.start()
-        if (kiosk) watchKiosk()
+        if (kiosk) { leaveLockScreen(); watchKiosk() }
     }
 
+    /**
+     * The slideshow shows above the lock screen, but while that is there the kiosk reports no app at
+     * all and opens none. Without a code it protects nothing, so it can go. With one, Android would
+     * ask for it over the photos, so it is left alone.
+     */
+    private fun leaveLockScreen() {
+        val lock = getSystemService(KeyguardManager::class.java)
+        if (unlocks >= MOST_UNLOCKS || !lock.isKeyguardLocked || lock.isDeviceSecure || !getSystemService(PowerManager::class.java).isInteractive) return
+        unlocks++
+        lock.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() { Log.i("PhotoFrame", "Lock screen without a code closed for the kiosk") }
+            override fun onDismissError() { Log.i("PhotoFrame", "Lock screen could not be closed yet") }
+        })
+    }
+
+    private var unlocks = 0
     private var watch: Job? = null
     private var nudges = 0
     private var nudging = false
@@ -83,6 +100,7 @@ class SlideshowActivity : ComponentActivity() {
             var looks = 0
             while (true) {
                 delay(if (looks++ < 15) 2_000 else 60_000)
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) leaveLockScreen()
                 if (lifecycle.currentState != Lifecycle.State.RESUMED || withContext(Dispatchers.IO) { Kiosk.seesPhotos(applicationContext) }) continue
                 // Not over the lock screen, which would show itself for a moment. And if it does not help, not forever.
                 if (nudges >= MOST_NUDGES || lifecycle.currentState != Lifecycle.State.RESUMED || getSystemService(KeyguardManager::class.java).isKeyguardLocked) continue
@@ -104,6 +122,7 @@ class SlideshowActivity : ComponentActivity() {
         if (!nudging) NudgeActivity.close()
         watch?.cancel()
         nudges = 0
+        unlocks = 0
         controller?.stop()
         super.onStop()
     }
@@ -132,5 +151,5 @@ class SlideshowActivity : ComponentActivity() {
         return true
     }
 
-    private companion object { const val MOST_NUDGES = 4 }
+    private companion object { const val MOST_NUDGES = 4; const val MOST_UNLOCKS = 5 }
 }
