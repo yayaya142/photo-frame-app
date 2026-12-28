@@ -422,6 +422,21 @@ def beside_kiosk(apk):
     sh("input keyevent 224")
     ok("photos come back with the screen", dark and wait(lambda: SHOW in top() and has_photo() and photos(), 40, 1), f"dark {dark}, {seen()}")
     ok("the brightness is the one of the kiosk", sh("settings get system screen_brightness") == bright and "sbrt=" not in sh(f"dumpsys window {PKG}"), sh("settings get system screen_brightness").strip())
+
+    # A tablet without a code still has a lock screen. The slideshow shows above it, but the kiosk
+    # reports no app while it is there. Woken like by the button or a charger, without the kiosk's help.
+    sh("locksettings set-disabled false")
+    def locked(): return "true" in re.search(r"(?:isKeyguardShowing|mKeyguardShowing|KeyguardShowing)=(\w+)", sh("dumpsys activity activities") + "KeyguardShowing=none").group(1)
+    rounds = []
+    for _ in range(5):
+        sh("input keyevent 223"); time.sleep(7); was = locked()
+        sh("input keyevent 224"); start = time.time()
+        good = wait(lambda: SHOW in top() and photos() and not locked(), 15, 1)
+        rounds.append((was, bool(good), round(time.time() - start), seen()))
+    ok("photos are reported after the lock screen, five times", all(w and g for w, g, _, _ in rounds) and has_photo(), str(rounds)); grab("50-kiosk-after-lock")
+    time.sleep(12); ok("and stay reported", photos() and SHOW in top(), f"{top()} {seen()}")
+    sh("input keyevent 3"); ok("not after Home", wait(lambda: not photos(), 15, 1), f"{top()} {seen()}")
+    sh("locksettings set-disabled true"); launch(); on(SHOW)
     sh("svc power stayon true")
 
     own = f"/data/data/{PKG}/shared_prefs"

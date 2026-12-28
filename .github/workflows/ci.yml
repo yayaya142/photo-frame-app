@@ -83,7 +83,7 @@ jobs:
     timeout-minutes: 30
     strategy: { fail-fast: false, matrix: { api: [30, 33, 34] } }
     env:
-      KIOSK: "0.9.1"
+      KIOSK: "1.0.1"
       SIGNER: 616388adc8aae3b9d8665be0aaa95f23ca0ead7a1dcf2159c7d3bf7fc1f11230
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
