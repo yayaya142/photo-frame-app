@@ -436,7 +436,28 @@ def beside_kiosk(apk):
     ok("photos are reported after the lock screen, five times", all(w and g for w, g, _, _ in rounds) and has_photo(), str(rounds)); grab("50-kiosk-after-lock")
     time.sleep(12); ok("and stay reported", photos() and SHOW in top(), f"{top()} {seen()}")
     sh("input keyevent 3"); ok("not after Home", wait(lambda: not photos(), 15, 1), f"{top()} {seen()}")
-    sh("locksettings set-disabled true"); launch(); on(SHOW)
+
+    # With a code the lock screen stays, and the photos show above it. The kiosk's own report is only
+    # printed: 1.0.1 says nothing about apps while the tablet is locked. Android's list has to be right.
+    def last():
+        """The newest entry of Android's list that belongs to one of the two apps."""
+        lines = [l for l in sh("dumpsys usagestats", timeout=60).splitlines() if re.search(r"type=ACTIVITY_(RESUMED|PAUSED|STOPPED)", l) and (PKG in l or kiosk in l)]
+        newest = max(lines, key=lambda l: re.search(r'time="([^"]+)"', l).group(1)) if lines else ""
+        return " ".join(re.findall(r"ACTIVITY_\w+|class=\S+", newest))
+    def above(): return SHOW in top() and has_photo() and locked()
+    def shown(): return "RESUMED" in last() and SHOW.split(".")[-1] in last()
+    launch(); on(SHOW); sh("locksettings set-pin 2468")
+    rounds = []
+    for _ in range(5):
+        sh("input keyevent 223"); time.sleep(7); off = last()
+        sh("input keyevent 224"); good = wait(lambda: above() and shown(), 15, 1)
+        rounds.append((bool(good), off, last(), seen()))
+    ok("with a code the photos show above the lock screen, and Android lists them", all(r[0] for r in rounds) and not any("RESUMED" in r[1] for r in rounds), str(rounds)); grab("50-kiosk-code")
+    sh("input keyevent 3"); time.sleep(4); print("With a code, after Home:", top(), "locked", locked(), last(), flush=True); grab("50-kiosk-code-home")
+    ok("with a code Home is listed too", not shown(), last())
+    sh(f"am force-stop {PKG}"); sh("input keyevent 223"); time.sleep(6); sh("input keyevent 224"); time.sleep(2); launch()
+    ok("with a code the photos can be opened above the lock screen", wait(lambda: above() and shown(), 20, 1), f"{top()} locked {locked()} {last()}"); grab("50-kiosk-code-open")
+    sh("locksettings clear --old 2468"); sh("locksettings set-disabled true"); sh("wm dismiss-keyguard"); launch(); on(SHOW)
     sh("svc power stayon true")
 
     own = f"/data/data/{PKG}/shared_prefs"
