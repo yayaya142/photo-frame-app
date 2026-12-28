@@ -1,0 +1,43 @@
+API 30
+PASS shared storage 
+PASS without a source it opens the setup 
+PASS device albums 
+PASS permission dialog 
+PASS choosing the album 
+PASS goes straight to the slideshow 
+PASS opens to photos when closed 1602 ms after opening, 1808 ms after process start
+PASS opens to photos when background 1001 ms after opening, 7339 ms after process start
+PASS holding a photo opens it large [(14, 22, 18), (16, 24, 21), (18, 25, 24), (15, 16, 20), (18, 17, 18), (21, 18, 17)]
+PASS a tap closes it 
+PASS a tap offers the settings 
+PASS settings list the album 
+PASS opening the app over the settings returns to photos 
+PASS opens without a network 
+PASS settings survive an update 
+PASS new and removed device photos are noticed ['15 photos']
+PASS opening turns a dark screen on asleep True, awake True
+PASS rotation 1 
+PASS rotation 0 
+PASS memory is steady over 240 photos 41 MB to 41 MB
+PASS still running 
+PASS real Google Photos album is read and saved ['5 of 5 photos saved on this tablet · 1.9 MB']
+PASS Google album plays without a network 544/640 bright
+PASS a shared photo starts its own slideshow slideshow True, photo True
+PASS the shared photo was copied ['Settings', '2:31', 'Monday, December 28', 'My photos', '1 photo · 43 kB', 'Kept only on this tablet', 'Change', 'Add photos']
+PASS chosen photos stay without a network 
+PASS the client file is accepted 
+PASS Google's refusal leads back to the page ['2:31', 'Monday, December 28', 'Automatic sync', 'Sign in once and choose albums in Google Photos. New photos then arrive by themselves, and nothing becomes public.', 'Sign in with Google', 'Choose another client file']
+PASS the secret is stored encrypted <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="request">...</string>
+    <string name="clientSecret">...</string>
+    <string name="clientId">...</string>
+</map>
+
+PASS a wrong network password is explained 
+PASS photos from a network folder 
+PASS a new photo in the network folder arrives ['Settings', '2:34', 'Monday, December 28', 'Photos', '4 of 4 photos saved on this tablet · 177 kB', 'Last successful sync: Dec 28, 2:34 PM', 'Change', 'Sync now', 'Back to slideshow', 'Slideshow', 'P
+PASS screen saver 
+PASS starts after the tablet turns on io.github.yayaya142.photoframe/.show.SlideshowActivity
+PASS no crashes 
+PASS the app does not log the private link []

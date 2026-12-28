@@ -1,0 +1,28 @@
+API 33
+PASS shared storage 
+PASS without a source it opens the setup 
+PASS device albums 
+PASS permission dialog 
+PASS choosing the album 
+PASS goes straight to the slideshow 
+FAIL the kiosk opens the photos com.officepanel.kiosk/.MainActivity}
+PASS the kiosk sees that photos are shown Photos
+PASS settings beside the kiosk 
+PASS the kiosk sees the photos again after the settings Photos
+PASS the dashboard rests behind the photos ['STOPPED']
+PASS and it goes on seeing them io.github.yayaya142.photoframe/.show.SlideshowActivity} [True, True, True, True, True, True, True, True, True, True, True, True]
+PASS photos come back with the screen dark True, Photos
+PASS the brightness is the one of the kiosk 102
+PASS photos are reported after the lock screen, five times [(True, True, 1, 'Photos'), (True, True, 2, 'Photos'), (True, True, 3, 'Photos'), (True, True, 3, 'Photos'), (True, True, 3, 'Photos')]
+PASS and stay reported io.github.yayaya142.photoframe/.show.SlideshowActivity} Photos
+PASS not after Home com.google.android.apps.nexuslauncher/.NexusLauncherActivity} unknown
+PASS with a code the photos show above the lock screen, and Android lists them [(True, 'ACTIVITY_PAUSED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'unknown'), (True, 'ACTIVITY_PAUSED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'unknown'), (True, 'ACTIVITY_PAUSED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'unknown'), (True, 'ACTIVITY_STOPPED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'unknown'), (True, 'ACTIVITY_PAUSED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity', 'unknown')]
+PASS with a code Home is listed too ACTIVITY_STOPPED class=io.github.yayaya142.photoframe.show.SlideshowActivity
+PASS with a code the photos can be opened above the lock screen io.github.yayaya142.photoframe/.show.SlideshowActivity} locked True ACTIVITY_RESUMED class=io.github.yayaya142.photoframe.show.SlideshowActivity
+PASS the lock screen of the test is gone io.github.yayaya142.photoframe/.show.SlideshowActivity} locked False
+PASS start with the tablet is switched on 
+PASS the kiosk goes back to its dashboard com.officepanel.kiosk/.MainActivity} Panel
+PASS the photos do not cover the dashboard after a restart com.officepanel.kiosk/.MainActivity}
+PASS and the photos open again io.github.yayaya142.photoframe/.show.SlideshowActivity} Photos
+PASS back leaves the photos com.officepanel.kiosk/.MainActivity}
+PASS no crashes 
